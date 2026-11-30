@@ -82,6 +82,7 @@ def test_original_and_reposted_messages_refresh_with_real_ticket_stats() -> None
                 for call in bot.edit_message_text.await_args_list[-2:]:
                     assert "Участников: <b>1</b>" in call.kwargs["text"]
                     assert "Билетов: <b>5</b>" in call.kwargs["text"]
+                    assert "@buyer — <b>5 бил. · 100%</b>" in call.kwargs["text"]
                 assert bot.edit_message_text.await_count == 4
             finally:
                 await db.close()

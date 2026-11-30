@@ -47,9 +47,13 @@ def test_raffle_is_compact_and_administered_from_one_button_hub() -> None:
     assert len(body) < 320
     assert _labels(_keyboard(True)) == ["Купить билеты", "Мои билеты", "В меню"]
     assert "NFT-розыгрыш" in _labels(K.admin_panel_keyboard(owner=True))
+    assert "NFT-розыгрыш" in _labels(K.admin_panel_keyboard(owner=False))
     assert hasattr(K, "admin_raffle_keyboard")
     assert _labels(K.admin_raffle_keyboard()) == [
         "Открыть", "Создать", "Рассылка", "Опубликовать", "Цена билета",
         "Дата окончания", "Статистика", "Ручной итог", "Завершить", "В панель",
+    ]
+    assert _labels(K.admin_raffle_keyboard(owner=False)) == [
+        "Открыть", "Статистика", "В панель",
     ]
 

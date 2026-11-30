@@ -111,7 +111,7 @@ async def nft_admin_setup(message: Message, ctx: Ctx, state: FSMContext, db: Dat
 
 @router.callback_query(F.data == K.CB_ADMIN_RAFFLE)
 async def nft_admin_hub(event: CallbackQuery, ctx: Ctx, db: Database) -> None:
-    if not ctx.is_owner:
+    if not ctx.is_admin:
         await ctx.ack("Нет доступа", alert=True)
         return
     await ctx.ack()
@@ -120,8 +120,9 @@ async def nft_admin_hub(event: CallbackQuery, ctx: Ctx, db: Database) -> None:
     if g and g.close_at > time.time():
         body += (f"\n\nБилет: <b>{g.price_rub} ₽</b>"
                  f"\nОкончание: <b>{html.escape(g.deadline)}</b>")
-    if not await ctx.edit(body, K.admin_raffle_keyboard()):
-        await ctx.reply(body, K.admin_raffle_keyboard())
+    keyboard = K.admin_raffle_keyboard(owner=ctx.is_owner)
+    if not await ctx.edit(body, keyboard):
+        await ctx.reply(body, keyboard)
 
 
 @router.callback_query(F.data == "nft:admin:create")
@@ -139,11 +140,13 @@ async def nft_admin_create(
     "nft:admin:broadcast", "nft:admin:post", "nft:admin:stats", "nft:admin:finish",
 }))
 async def nft_admin_action(event: CallbackQuery, ctx: Ctx, db: Database) -> None:
-    if not ctx.is_owner or event.message is None:
+    action = event.data or ""
+    if event.message is None or not (
+        ctx.is_owner or (ctx.is_admin and action == "nft:admin:stats")
+    ):
         await ctx.ack("Нет доступа", alert=True)
         return
     await ctx.ack()
-    action = event.data or ""
     if action == "nft:admin:post":
         from .nft_channel import nft_post_preview
         await nft_post_preview(event.message, ctx, db)

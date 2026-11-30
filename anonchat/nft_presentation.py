@@ -1,4 +1,4 @@
-"""Telegram-native NFT giveaway card with the user's ProtectStatus emoji pack.
+"""Telegram-native NFT giveaway card with the user's iOSTelegram emoji pack.
 
 Telegram messages do not support arbitrary colored backgrounds. Use supported
 HTML styling, blockquotes, accurate campaign metrics and genuine Telegram
@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from typing import Any
 
 log = logging.getLogger(__name__)
-PACK_NAME = "ProtectStatus"
-PACK_LINK = "https://t.me/addemoji/ProtectStatus"
+PACK_NAME = "iOSTelegram"
+PACK_LINK = "https://t.me/addemoji/iOSTelegram"
 
 # Prefer semantically matching icons within the specified pack, never invent IDs.
 ROLE_FALLBACKS: dict[str, str] = {
@@ -70,15 +70,12 @@ async def load_protect_icons(bot: Any) -> dict[str, tuple[str, str]]:
         return {}
 
     by_glyph: dict[str, tuple[str, str]] = {}
-    first: tuple[str, str] | None = None
     for sticker in getattr(sticker_set, "stickers", ()) or ():
         emoji_id = str(getattr(sticker, "custom_emoji_id", "") or "")
         glyph = str(getattr(sticker, "emoji", "") or "").strip()
         if not re.fullmatch(r"\d{6,25}", emoji_id) or not glyph:
             continue
         item = (emoji_id, glyph)
-        if first is None:
-            first = item
         by_glyph.setdefault(_key(glyph), item)
     roles: dict[str, tuple[str, str]] = {}
     for role, aliases in ROLE_ALIASES.items():
@@ -87,10 +84,11 @@ async def load_protect_icons(bot: Any) -> dict[str, tuple[str, str]]:
             if hit:
                 roles[role] = hit
                 break
-    # The very first status symbol from ProtectStatus is a decorative accent
-    # when the pack has no matching gift icon. Other icons remain meaningful.
-    if first and "header" not in roles:
-        roles["header"] = first
+    # Keep every raffle accent premium even when this pack uses uncommon glyphs.
+    available = list(dict.fromkeys(by_glyph.values()))
+    for index, role in enumerate(ROLE_FALLBACKS):
+        if role not in roles and available:
+            roles[role] = available[index % len(available)]
     _pack_cache, _cache_at = roles, now
     return dict(roles)
 
@@ -135,6 +133,7 @@ def format_giveaway(
     giveaway: Any, stats: RaffleStats,
     icons: dict[str, tuple[str, str]] | None = None,
     *, now: float | None = None, ticket_price_rub: int = 30,
+    participants: list[tuple[str, int]] | None = None,
 ) -> str:
     """Same layout for Telegram channel, bot and mass broadcasts.
 
@@ -158,6 +157,24 @@ def format_giveaway(
         "</blockquote>",
         "",
     ]
+    if participants:
+        lines = []
+        total = max(1, stats.tickets)
+        for name, tickets in participants:
+            chance = 100 * max(0, int(tickets)) / total
+            chance_text = f"{chance:.2f}".rstrip("0").rstrip(".")
+            lines.append(
+                f'{icon("people", icons)} {html.escape(str(name))} — '
+                f'<b>{int(tickets)} бил. · {chance_text}%</b>'
+            )
+        hidden = max(0, int(stats.participants) - len(participants))
+        if hidden:
+            lines.append(f"Ещё участников: <b>{hidden}</b>")
+        text.extend([
+            "<b>Участники</b>",
+            "<blockquote>" + "\n".join(lines) + "</blockquote>",
+            "",
+        ])
     if active:
         text.extend([
             f'{icon("timer", icons)} Осталось: <b>{remaining_time(giveaway.close_at, now)}</b>',

@@ -702,8 +702,8 @@ def admin_panel_keyboard(
         _button(b, "Розыгрыш сообщений", callback_data="ax:g", icon="bonus", style="primary")
     if invoices_enabled:
         _button(b, "💳 Счета на оплату", callback_data="bill:home", icon="ticket", style="primary")
+    _button(b, "NFT-розыгрыш", callback_data=CB_ADMIN_RAFFLE, icon="gift", style="primary")
     if owner:
-        _button(b, "NFT-розыгрыш", callback_data=CB_ADMIN_RAFFLE, icon="gift", style="primary")
         _button(
             b, f"Множитель: x{int(xp_multiplier)}",
             callback_data=CB_PANEL_MULTIPLIER, icon="bonus",
@@ -739,20 +739,22 @@ def admin_panel_keyboard(
     return b.as_markup()
 
 
-def admin_raffle_keyboard() -> InlineKeyboardMarkup:
+def admin_raffle_keyboard(owner: bool = True) -> InlineKeyboardMarkup:
     """One compact owner hub instead of a list of NFT slash commands."""
     b = InlineKeyboardBuilder()
     _button(b, "Открыть", callback_data="nft:open", icon="view")
-    _button(b, "Создать", callback_data="nft:admin:create", icon="add", style="success")
-    _button(b, "Рассылка", callback_data="nft:admin:broadcast", icon="support")
-    _button(b, "Опубликовать", callback_data="nft:admin:post", icon="link", style="primary")
-    _button(b, "Цена билета", callback_data="nft:admin:price", icon="money")
-    _button(b, "Дата окончания", callback_data="nft:admin:date", icon="ticket")
+    if owner:
+        _button(b, "Создать", callback_data="nft:admin:create", icon="add", style="success")
+        _button(b, "Рассылка", callback_data="nft:admin:broadcast", icon="support")
+        _button(b, "Опубликовать", callback_data="nft:admin:post", icon="link", style="primary")
+        _button(b, "Цена билета", callback_data="nft:admin:price", icon="money")
+        _button(b, "Дата окончания", callback_data="nft:admin:date", icon="ticket")
     _button(b, "Статистика", callback_data="nft:admin:stats", icon="stats")
-    _button(b, "Ручной итог", callback_data="nft:admin:manual_result", icon="edit")
-    _button(b, "Завершить", callback_data="nft:admin:finish", icon="delete", style="danger")
+    if owner:
+        _button(b, "Ручной итог", callback_data="nft:admin:manual_result", icon="edit")
+        _button(b, "Завершить", callback_data="nft:admin:finish", icon="delete", style="danger")
     _button(b, "В панель", callback_data=CB_PANEL_BACK, icon="home")
-    b.adjust(2, 2, 2, 2, 2)
+    b.adjust(2)
     return b.as_markup()
 
 

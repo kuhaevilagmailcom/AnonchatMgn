@@ -23,7 +23,9 @@ from ..actions import Ctx
 from ..admin_broadcasts import create_job
 from ..db import Database
 from ..payments import RollyPayError, create_payment, get_payment
-from ..nft_presentation import RaffleStats, format_giveaway, load_protect_icons
+from ..nft_presentation import (
+    RaffleStats, format_giveaway, load_protect_icons, remaining_time,
+)
 
 router = Router(name="nft_giveaway")
 TICKET_PRICE_RUB = 30
@@ -432,10 +434,69 @@ async def _raffle_stats(path, campaign: str) -> RaffleStats:
     return RaffleStats(participants=int(row[0]), tickets=int(row[1]))
 
 
+async def _raffle_participants(path, campaign: str) -> list[tuple[str, int]]:
+    await _init(path)
+    async with aiosqlite.connect(path, timeout=15.0) as con:
+        rows = await (await con.execute(
+            "SELECT t.user_id,u.username,COUNT(*) AS tickets "
+            "FROM nft_giveaway_tickets t LEFT JOIN users u ON u.user_id=t.user_id "
+            "WHERE t.campaign=? GROUP BY t.user_id,u.username "
+            "ORDER BY tickets DESC,t.user_id LIMIT 50",
+            (campaign,),
+        )).fetchall()
+    return [
+        (("@" + str(row[1])) if row[1] else f"ID {int(row[0])}", int(row[2]))
+        for row in rows
+    ]
+
+
 async def _card(ctx: Ctx, db: Database, g: Giveaway) -> str:
     stats = await _raffle_stats(db.path, g.campaign)
+    participants = await _raffle_participants(db.path, g.campaign)
     icons = await load_protect_icons(getattr(ctx, 'bot', None))
-    return format_giveaway(g, stats, icons, ticket_price_rub=g.price_rub)
+    return format_giveaway(
+        g, stats, icons, ticket_price_rub=g.price_rub,
+        participants=participants,
+    )
+
+
+async def _raffle_admin_report(path, g: Giveaway) -> str:
+    await _init(path)
+    async with aiosqlite.connect(path, timeout=15.0) as con:
+        con.row_factory = aiosqlite.Row
+        rows = await (await con.execute(
+            "SELECT t.user_id,u.username,u.nickname,COUNT(*) AS tickets,"
+            "COALESCE((SELECT SUM(p.amount_rub) FROM sbp_payments p "
+            "WHERE p.user_id=t.user_id AND p.kind=? AND p.status='paid'),0) AS spent "
+            "FROM nft_giveaway_tickets t LEFT JOIN users u ON u.user_id=t.user_id "
+            "WHERE t.campaign=? GROUP BY t.user_id,u.username,u.nickname "
+            "ORDER BY tickets DESC,t.user_id",
+            (f"nft_ticket:{g.campaign}", g.campaign),
+        )).fetchall()
+        revenue = await (await con.execute(
+            "SELECT COALESCE(SUM(amount_rub),0) FROM sbp_payments "
+            "WHERE kind=? AND status='paid'",
+            (f"nft_ticket:{g.campaign}",),
+        )).fetchone()
+    total = sum(int(row["tickets"]) for row in rows)
+    lines = []
+    for row in rows:
+        tickets = int(row["tickets"])
+        chance = 100 * tickets / max(1, total)
+        username = f"@{row['username']}" if row["username"] else f"ID {int(row['user_id'])}"
+        nick = str(row["nickname"] or "—")
+        lines.append(
+            f"{html.escape(username)} · ID <code>{int(row['user_id'])}</code>\n"
+            f"Ник: {html.escape(nick)} · <b>{tickets} бил. · {chance:.2f}%</b> · {int(row['spent'])} ₽"
+        )
+    participants = "\n\n".join(lines) if lines else "Участников пока нет."
+    return (
+        "<b>Статистика NFT-розыгрыша</b>\n\n"
+        f"<blockquote>Билетов: <b>{total}</b>\n"
+        f"Заработано: <b>{int(revenue[0])} ₽</b>\n"
+        f"До конца: <b>{remaining_time(g.close_at)}</b></blockquote>\n\n"
+        + participants
+    )
 
 
 async def _pending_nft_orders(path, campaign: str) -> int:
@@ -905,15 +966,13 @@ async def nft_send(event: CallbackQuery, ctx: Ctx, db: Database) -> None:
 
 @router.message(Command("nft_stats"))
 async def nft_admin_stats(message: Message, ctx: Ctx, db: Database) -> None:
-    if not (ctx.is_owner or ctx.can("stats")):
+    if not ctx.is_admin:
         return
     g = await _active(db)
     if not g:
         await ctx.reply("NFT-розыгрыш пока не настроен.")
         return
-    total = await _count(db.path, g.campaign)
-    await ctx.reply(f"NFT-розыгрыш · продано билетов: <b>{total}</b>.\n"
-                    f"Закрытие: {html.escape(g.deadline)}.")
+    await ctx.reply(await _raffle_admin_report(db.path, g))
 
 
 @router.message(Command("nft_finish"))

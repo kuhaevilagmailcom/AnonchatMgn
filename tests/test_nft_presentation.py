@@ -1,4 +1,4 @@
-"""NFT giveaway card: real SQLite stats, safe HTML and ProtectStatus emoji."""
+"""NFT giveaway card: real SQLite stats, safe HTML and iOSTelegram emoji."""
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, patch
 import anonchat.nft_presentation as presentation
 from anonchat.db import Database
 from anonchat.handlers.nft_giveaway import (
-    _card, _raffle_stats, _issue_paid_ticket, _save_campaign,
+    _card, _raffle_admin_report, _raffle_stats, _issue_paid_ticket, _save_campaign,
 )
 from anonchat.nft_presentation import (
     RaffleStats, format_giveaway, icon, load_protect_icons, remaining_time,
@@ -36,6 +36,20 @@ def test_card_layout_uses_actual_one_prize_and_safe_html() -> None:
     assert "ВАЖНО" not in html
     assert "2-е место" not in html and "3-е место" not in html
     assert len(html) < 4096
+
+
+def test_participant_list_quotes_identity_tickets_and_highlighted_chance() -> None:
+    g = SimpleNamespace(
+        nft_url="https://t.me/nft/Prize-1", close_at=100, deadline="soon",
+    )
+    body = format_giveaway(
+        g, RaffleStats(2, 5), now=1,
+        participants=[("@alice", 3), ("ID 222", 2)],
+    )
+    assert "<b>Участники</b>" in body
+    assert "<blockquote>" in body
+    assert "@alice — <b>3 бил. · 60%</b>" in body
+    assert "ID 222 — <b>2 бил. · 40%</b>" in body
 
 
 def test_countdown_and_closed_variant() -> None:
@@ -67,7 +81,7 @@ def test_pack_loaded_by_name_via_bot_api_with_real_ids() -> None:
                 return_value=SimpleNamespace(sticker_type="custom_emoji", stickers=stickers)
             ))
             result = await load_protect_icons(bot)
-            bot.get_sticker_set.assert_awaited_once_with(name="ProtectStatus")
+            bot.get_sticker_set.assert_awaited_once_with(name="iOSTelegram")
             assert "5123456789012345678" in icon("header", result)
             assert "5234567890123456789" in icon("stats", result)
             assert "5345678901234567890" in icon("check", result)
@@ -88,8 +102,8 @@ def test_real_confirmed_user_and_ticket_counts() -> None:
         with TemporaryDirectory() as folder:
             db = await Database(Path(folder) / "raffle.db").start()
             try:
-                for uid in (111, 222):
-                    await db.ensure_user(uid, "buyer", "Buyer")
+                await db.ensure_user(111, "buyer", "Buyer")
+                await db.ensure_user(222, None, "No username")
                 g = await _save_campaign(
                     db, "https://t.me/nft/TestPrizes",
                     int(time.time()) + 3600, "01.12.2026 20:00 МГН",
@@ -116,6 +130,13 @@ def test_real_confirmed_user_and_ticket_counts() -> None:
                 text = await _card(ctx, db, g)
                 assert "Участников: <b>2</b>" in text
                 assert "Билетов: <b>3</b>" in text
+                assert "@buyer — <b>2 бил. · 66.67%</b>" in text
+                assert "ID 222 — <b>1 бил. · 33.33%</b>" in text
+                report = await _raffle_admin_report(db.path, g)
+                assert "@buyer · ID <code>111</code>" in report
+                assert "Ник: — · <b>2 бил. · 66.67%</b> · 70 ₽" in report
+                assert "Заработано: <b>105 ₽</b>" in report
+                assert "До конца:" in report
             finally:
                 await db.close()
 
@@ -124,6 +145,7 @@ def test_real_confirmed_user_and_ticket_counts() -> None:
 
 if __name__ == "__main__":
     test_card_layout_uses_actual_one_prize_and_safe_html()
+    test_participant_list_quotes_identity_tickets_and_highlighted_chance()
     test_countdown_and_closed_variant()
     test_pack_loaded_by_name_via_bot_api_with_real_ids()
     test_real_confirmed_user_and_ticket_counts()
