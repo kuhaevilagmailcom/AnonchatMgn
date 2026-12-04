@@ -14,6 +14,8 @@ from pathlib import Path
 from aiohttp import web
 from PIL import Image, ImageDraw, ImageFont
 
+from .levels import rank_for
+
 YEAR = 2026
 TZ = timezone(timedelta(hours=5))
 START = int(datetime(YEAR, 1, 1, tzinfo=TZ).timestamp())
@@ -84,6 +86,32 @@ async def recap(server, uid, row):
     return {key: max(0, value) for key, value in values.items()}
 
 
+async def story_details(server, uid, row, values):
+    """Extra story-only metrics. Never claim purged history as annual data."""
+    now = int(time.time())
+    today = int(datetime.fromtimestamp(now, TZ).replace(
+        hour=0, minute=0, second=0, microsecond=0).timestamp())
+    recent = await server.db._fetchone(
+        """SELECT COALESCE(MAX(msg_a+msg_b),0) AS max_messages
+             FROM matches WHERE ended_at>=? AND ended_at<=?
+             AND (user_a=? OR user_b=?)""",
+        (max(START, now - 90 * 86400), now, uid, uid),
+    )
+    best = await server.db._fetchone(
+        """SELECT COALESCE(MAX(messages),0) AS best_day
+             FROM daily_activity WHERE user_id=? AND day_start>=? AND day_start<=?""",
+        (uid, max(START, today - 39 * 86400), today),
+    )
+    rank = rank_for(values["messages"])
+    return {
+        "average_per_day": round(values["messages"] / (values["member_days"] + 1)),
+        "max_dialog_messages": int(recent["max_messages"] or 0),
+        "best_day_messages": int(best["best_day"] or 0),
+        "crystal_balance": max(0, int(row["xp"] or 0)),
+        "rank": {"emoji": rank.emoji, "title": rank.title},
+    }
+
+
 def sign_card(secret, values, now=None):
     expires = int(time.time() if now is None else now) + TTL
     raw = json.dumps([expires, *[int(values[key]) for key in KEYS]],
@@ -129,15 +157,14 @@ def story_png(values, font_path):
         draw.text((x, y), value, fill=color, font=f, anchor="lt",
                   stroke_width=max(2, size // 25) if heavy else 0, stroke_fill=color)
 
-    text(66, 130, "АНОН МГН", 38, "#a6a2a7")
+    text(66, 130, "ИТОГИ ГОДА", 38, "#a6a2a7")
     text(66, 202, "Мой 2026", 154, "#f9f7f5", heavy=True)
     size, gap = 300, 18
     for i, (key, label, sub, bg, fg) in enumerate(TILES):
         x = 72 + (i % 3) * (size + gap)
         y = 410 + (i // 3) * (size + gap)
         draw.rounded_rectangle((x, y, x + size, y + size), radius=28, fill=bg)
-        text(x + 24, y + 24, f"{i + 1:02d}", 25, fg, size - 48)
-        text(x + 24, y + 119, format(values[key], ",").replace(",", " "),
+        text(x + 24, y + 85, format(values[key], ",").replace(",", " "),
              94, fg, size - 48, heavy=True)
         text(x + 24, y + 218, label, 31, fg, size - 48)
         if sub:
@@ -152,7 +179,8 @@ def install_wrapped_routes(app, server):
     async def get_recap(request):
         uid, _, row = await server._auth(request)
         values = await recap(server, uid, row)
-        return web.json_response({"available": values is not None, "year": YEAR, "stats": values})
+        details = await story_details(server, uid, row, values) if values is not None else None
+        return web.json_response({"available": values is not None, "year": YEAR, "stats": values, "details": details})
 
     async def share(request):
         uid, _, row = await server._auth(request)
