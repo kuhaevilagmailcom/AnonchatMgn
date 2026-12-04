@@ -15,40 +15,46 @@
     const s = data.stats;
     const style = document.createElement('style');
     style.textContent = `
-      .aw26-entry{display:flex;width:100%;margin:12px 0;padding:16px 18px;align-items:center;justify-content:space-between;border:0;border-radius:20px;background:#ff4936;color:#fff;font:800 19px/1.2 system-ui,sans-serif;cursor:pointer;text-align:left}
-      .aw26-entry span:last-child{font-size:27px}
-      .aw26{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;background:#ff4936;color:white;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;transition:background .35s,color .35s;overflow:hidden;padding:max(14px,env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px)) 20px max(16px,env(safe-area-inset-bottom),var(--tg-content-safe-area-inset-bottom,0px));box-sizing:border-box;touch-action:pan-y}
-      .aw26[hidden]{display:none!important}.aw26 *{box-sizing:border-box}
-      .aw26-bars{display:flex;gap:4px;padding-top:8px}.aw26-track{flex:1;height:3px;background:rgba(127,127,127,.35);border-radius:8px;overflow:hidden}.aw26-fill{height:100%;width:0;background:currentColor}
-      .aw26-head,.aw26-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:800}.aw26-head{margin-top:12px}.aw26-foot{margin-top:auto}
-      .aw26 button{font:inherit;cursor:pointer;color:inherit;touch-action:manipulation}.aw26-round{width:42px;height:42px;border:1px solid currentColor;border-radius:50%;background:transparent;font-size:22px!important;display:grid;place-items:center}
-      .aw26-body{flex:1;min-height:0;display:flex;align-items:flex-start;justify-content:center;text-align:center;padding:12px 0;overflow:auto;overscroll-behavior:contain}
-      .aw26-slide{width:min(100%,520px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:12px 0;margin:auto 0}
-      .aw26-emoji{font-size:clamp(46px,12vh,78px);line-height:1.15}.aw26-num{font-size:clamp(44px,17vw,108px);line-height:.98;font-weight:950;letter-spacing:-.08em;max-width:100%;overflow-wrap:anywhere;animation:aw26-pop .72s cubic-bezier(.16,1,.3,1) both;font-variant-numeric:tabular-nums}
-      .aw26-label{font-size:clamp(20px,5.5vw,32px);line-height:1.05;font-weight:850;letter-spacing:-.035em;animation:aw26-rise .5s .14s both}.aw26-intro{font-size:clamp(60px,23vw,130px);transform:rotate(-7deg);animation:aw26-intro .8s cubic-bezier(.16,1,.3,1) both}
-      .aw26-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:100%;max-width:380px}
-      .aw26-grid.final{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;max-width:430px}
-      .aw26-tile{aspect-ratio:1;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:4px;background:var(--tile-bg);color:var(--tile-fg);border-radius:23px;padding:15px;text-align:left;font-weight:700;animation:aw26-pop .55s var(--delay,0s) cubic-bezier(.16,1,.3,1) both;overflow:hidden}
-      .aw26-tile .aw26-icon{font-size:clamp(23px,8vw,40px);line-height:1.05}.aw26-tile b{font-size:clamp(24px,8vw,44px);line-height:1;letter-spacing:-.06em;max-width:100%;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-      .aw26-tile small{font-size:clamp(12px,3.8vw,16px);line-height:1.12;letter-spacing:-.02em;overflow-wrap:anywhere}
-      .aw26-tile small em{display:block;font-size:.85em;font-style:normal;opacity:.78}
-      .aw26-grid.final .aw26-tile{border-radius:15px;padding:9px;gap:2px}.aw26-grid.final .aw26-icon{font-size:clamp(16px,5.2vw,26px)}
-      .aw26-grid.final .aw26-tile b{font-size:clamp(15px,5.5vw,27px);letter-spacing:-.06em}.aw26-grid.final .aw26-tile small{font-size:clamp(10px,2.9vw,13px)}
-      .aw26-heading{font-size:clamp(32px,10vw,52px);font-weight:950;letter-spacing:-.075em;line-height:1;margin:0;animation:aw26-rise .5s both}
+      .aw26-entry{display:flex;width:100%;margin:12px 0;padding:16px;align-items:center;justify-content:space-between;border:1px solid #34282f;border-radius:14px;background:#1a1418;color:#f5b0db;font:700 16px/1.2 system-ui,sans-serif;cursor:pointer;text-align:left}
+      .aw26{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;background:#101012;color:#f9f7f5;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow:hidden;padding:max(12px,env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px)) max(16px,calc((100vw - 420px)/2)) max(14px,env(safe-area-inset-bottom),var(--tg-content-safe-area-inset-bottom,0px));box-sizing:border-box;touch-action:pan-y}
+      .aw26[hidden]{display:none!important}.aw26 *{box-sizing:border-box}.aw26 [hidden]{display:none!important}
+      .aw26-bars{display:flex;gap:4px;padding-top:6px;flex-shrink:0}.aw26-track{flex:1;height:2px;background:#ffffff20;border-radius:2px;overflow:hidden}.aw26-fill{height:100%;width:0;background:#f5b0db}
+      .aw26-head,.aw26-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;font-weight:650;flex-shrink:0}.aw26-head{margin-top:8px;letter-spacing:.04em}.aw26-foot{margin-top:4px;padding-top:9px;border-top:1px solid #29282b}
+      .aw26 button{font:inherit;cursor:pointer;color:inherit;touch-action:manipulation}.aw26-round{width:40px;height:40px;border:0;border-radius:10px;background:#222225;font-size:24px!important;display:grid;place-items:center;line-height:1}.aw26-round:disabled{opacity:.3}
+      .aw26-body{flex:1;min-height:0;display:flex;align-items:flex-start;justify-content:center;text-align:left;padding:12px 0;overflow:auto;overscroll-behavior:contain}
+      .aw26-slide{width:100%;max-width:420px;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:14px;padding:4px 0;margin:auto 0;min-width:0}
+      .aw26-kicker{font-size:11px;font-weight:650;color:#a6a2a7;letter-spacing:.12em;text-transform:uppercase}
+      .aw26-heading{font-size:clamp(28px,8.5vw,40px);font-weight:760;letter-spacing:-.055em;line-height:1.04;margin:0;color:#f9f7f5;animation:aw26-rise .36s both}
+      .aw26-intro-card{aspect-ratio:1/1.05;border-radius:24px;background:#f4a8d5;color:#20121c;padding:22px;display:flex;flex-direction:column;justify-content:space-between;animation:aw26-rise .5s both}
+      .aw26-intro-card .aw26-intro-year{font-size:clamp(72px,23vw,126px);font-weight:850;line-height:.85;letter-spacing:-.09em;font-variant-numeric:tabular-nums}
+      .aw26-intro-card .aw26-intro-title{font-size:clamp(24px,8vw,40px);font-weight:760;line-height:1.04;letter-spacing:-.05em}
+      .aw26-intro-card .aw26-intro-mark{font-size:28px;line-height:1}
+      .aw26-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;min-width:0}
+      .aw26-grid.final{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+      .aw26-tile{container-type:inline-size;aspect-ratio:1;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:3px;background:#242426;color:#f8f6f3;border-radius:16px;padding:12px;text-align:left;animation:aw26-rise .38s var(--delay,0s) cubic-bezier(.2,.7,.2,1) both;overflow:hidden}
+      .aw26-tile.accent{background:#f4a8d5;color:#20121c}.aw26-tile.paper{background:#ece8e1;color:#171719}
+      .aw26-tile .aw26-icon{font-size:22px;line-height:1.15;display:block}
+      .aw26-tile .aw26-value{display:block;width:100%;font-size:clamp(18px,7vw,34px);font-size:clamp(12px,24cqw,42px);line-height:1.04;font-weight:760;letter-spacing:-.06em;white-space:nowrap;font-variant-numeric:tabular-nums}
+      .aw26-tile .aw26-value.long{font-size:clamp(10px,16cqw,29px)}.aw26-tile .aw26-value.xlong{font-size:clamp(8px,11cqw,22px)}
+      .aw26-tile small{font-size:13px;font-size:clamp(10px,12cqw,15px);font-weight:600;line-height:1.14;letter-spacing:-.015em;overflow-wrap:normal;word-break:normal;display:block}
+      .aw26-tile small em{display:block;font-size:.82em;font-style:normal;opacity:.76;margin-top:2px}
+      .aw26-grid.final .aw26-tile{border-radius:11px;padding:8px;gap:2px}
+      .aw26-grid.final .aw26-icon{font-size:16px;line-height:1.05}
+      .aw26-grid.final .aw26-value{font-size:clamp(11px,24cqw,29px)}.aw26-grid.final .aw26-value.long{font-size:clamp(9px,16cqw,20px)}.aw26-grid.final .aw26-value.xlong{font-size:clamp(7px,11cqw,14px)}
+      .aw26-grid.final .aw26-tile small{font-size:clamp(9px,14cqw,12px);line-height:1.08}
       .aw26-slide.final{gap:9px;padding:0}
-      @media(max-width:350px){.aw26-grid.final .aw26-tile{padding:7px;border-radius:12px}}
-      .aw26-share{width:100%;border:0;border-radius:16px;background:white;color:#2647ff!important;font-size:16px!important;font-weight:850!important;padding:16px;margin-top:8px}.aw26-share:disabled{opacity:.6;cursor:wait}.aw26-caption{font-size:12px;opacity:.8}.aw26-status{font-size:13px;font-weight:650}.aw26-fallback{font-size:13px;color:inherit}
-      .aw26-pause{background:transparent;border:0;font-size:12px!important;font-weight:800!important}
-      @keyframes aw26-pop{0%{opacity:0;transform:scale(.6) translateY(28px)}65%{opacity:1;transform:scale(1.04)}100%{opacity:1;transform:scale(1)}}
-      @keyframes aw26-rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
-      @keyframes aw26-intro{from{opacity:0;transform:scale(1.6) rotate(14deg)}to{opacity:1;transform:scale(1) rotate(-7deg)}}
-      @media(max-height:560px){.aw26-slide{gap:9px}.aw26-emoji{font-size:38px}.aw26-grid:not(.final) .aw26-tile{padding:10px}.aw26-share{padding:11px}}
+      .aw26-share{width:100%;border:0;border-radius:13px;background:#f4a8d5;color:#20121c!important;font-size:15px!important;font-weight:750!important;padding:14px;margin-top:2px}
+      .aw26-share:disabled{opacity:.6;cursor:wait}.aw26-caption{font-size:11px;color:#a6a2a7;text-align:center}.aw26-status{font-size:13px;font-weight:600}.aw26-fallback{font-size:13px;color:inherit}
+      .aw26-pause{background:transparent;border:0;font-size:12px!important;font-weight:650!important;color:#aaa5ab!important;padding:10px}
+      @keyframes aw26-rise{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+      @media(max-width:350px){.aw26-grid.final .aw26-tile{padding:6px;border-radius:9px}.aw26-grid.final .aw26-icon{font-size:14px}.aw26-grid.final .aw26-tile small{font-size:9px}}
+      @media(max-height:650px){.aw26-slide{gap:9px}.aw26-grid:not(.final){max-width:310px;align-self:center}.aw26-grid.final{max-width:320px;align-self:center}.aw26-share{padding:11px}}
       @media(prefers-reduced-motion:reduce){.aw26,.aw26 *{animation:none!important;transition:none!important}}
     `;
     document.head.append(style);
     const entry = document.createElement('button');
     entry.type = 'button'; entry.className = 'aw26-entry';
-    entry.innerHTML = '<span>Твои итоги 2026</span><span>🎉</span>';
+    entry.innerHTML = '<span>Итоги года · 2026</span><span aria-hidden="true">→</span>';
     const home = document.querySelector('[data-page="home"] .hero');
     if (home) home.after(entry);
     const overlay = document.createElement('section');
@@ -58,32 +64,38 @@
     document.body.append(overlay);
     const q = sel => overlay.querySelector(sel);
     const stats = [
-      {bg:'#3554ff',fg:'#fff',emoji:'💬',value:s.messages,label:'Сообщения'},
-      {bg:'#ffbd19',fg:'#171717',emoji:'🤝',value:s.dialogs,label:'Диалоги'},
-      {bg:'#ff4488',fg:'#fff',emoji:'❤️',value:s.ratings,label:'Положительные оценки'},
-      {bg:'#ff593e',fg:'#fff',emoji:'👋',value:s.referrals,label:'Приглашения'},
-      {bg:'#7b42f5',fg:'#fff',emoji:'🎮',value:s.games,label:'Игры'},
-      {bg:'#ffd9e8',fg:'#171717',emoji:'⚔️',value:s.battle_games,label:'Битва мнений'},
-      {bg:'#f9ee68',fg:'#171717',emoji:'🎯',value:s.number_games,label:'Числа'},
-      {bg:'#c6b8ff',fg:'#171717',emoji:'🏆',value:s.achievements,label:'Достижения'},
-      {bg:'#ff593e',fg:'#fff',emoji:'🔥',value:s.best_streak,label:'Серия, дни'},
-      {bg:'#86dcff',fg:'#171717',emoji:'📅',value:s.member_days,label:'В АНОНЕ, дни'},
-      {bg:'#ffbd19',fg:'#171717',emoji:'⏳',value:s.longest_minutes,label:'Рекорд, мин',sub:'за 90 дней'},
-      {bg:'#3554ff',fg:'#fff',emoji:'🕒',value:s.total_minutes,label:'Общение, мин',sub:'за 90 дней'},
+      {emoji:'💬',value:s.messages,label:'Сообщения'},
+      {emoji:'🤝',value:s.dialogs,label:'Диалоги'},
+      {emoji:'❤️',value:s.ratings,label:'Лайки'},
+      {emoji:'👋',value:s.referrals,label:'Приглашения'},
+      {emoji:'🎮',value:s.games,label:'Игры'},
+      {emoji:'⚔️',value:s.battle_games,label:'Битва мнений'},
+      {emoji:'🎯',value:s.number_games,label:'Числа'},
+      {emoji:'🏆',value:s.achievements,label:'Достижения'},
+      {emoji:'🔥',value:s.best_streak,label:'Серия, дни'},
+      {emoji:'📅',value:s.member_days,label:'В АНОНЕ, дни'},
+      {emoji:'⏳',value:s.longest_minutes,label:'Рекорд, мин',sub:'90 дней'},
+      {emoji:'🕒',value:s.total_minutes,label:'Общение, мин',sub:'90 дней'},
     ];
     const slides = [
-      {bg:'#ff4936',fg:'#fff',intro:true},
-      {bg:'#141419',fg:'#fff',heading:'Общение',items:stats.slice(0,4)},
-      {bg:'#141419',fg:'#fff',heading:'Игры',items:stats.slice(4,8)},
-      {bg:'#141419',fg:'#fff',heading:'Активность',items:stats.slice(8,12)},
-      {bg:'#141419',fg:'#fff',final:true,items:stats},
+      {intro:true},
+      {heading:'Общение',items:stats.slice(0,4)},
+      {heading:'Игры',items:stats.slice(4,8)},
+      {heading:'Активность',items:stats.slice(8,12)},
+      {final:true,items:stats},
     ];
+    function valueClass(text){
+      return text.length>10?' xlong':text.length>6?' long':'';
+    }
     function grid(items,final=false){
-      return '<div class="aw26-grid'+(final?' final':'')+'">'+items.map((item,j)=>
-        '<div class="aw26-tile" style="--tile-bg:'+item.bg+';--tile-fg:'+item.fg+';--delay:'+j*.055+'s">'+
-        '<span class="aw26-icon" aria-hidden="true">'+item.emoji+'</span>'+
-        '<b data-aw-value="'+Math.max(0,Number(item.value)||0)+'">'+(final?fmt(item.value):'0')+'</b>'+
-        '<small>'+item.label+(item.sub?'<em>'+item.sub+'</em>':'')+'</small></div>').join('')+'</div>';
+      return '<div class="aw26-grid'+(final?' final':'')+'">'+items.map((item,j)=>{
+        const value=Math.max(0,Number(item.value)||0), formatted=fmt(value);
+        const tone=j===0?' accent':j===1?' paper':'';
+        return '<div class="aw26-tile'+tone+'" style="--delay:'+j*.035+'s">'+
+          '<span class="aw26-icon" aria-hidden="true">'+item.emoji+'</span>'+
+          '<b class="aw26-value'+valueClass(formatted)+'" data-aw-value="'+value+'">'+(final?formatted:'0')+'</b>'+
+          '<small>'+item.label+(item.sub?'<em>'+item.sub+'</em>':'')+'</small></div>';
+      }).join('')+'</div>';
     }
     const bars = q('.aw26-bars');
     slides.forEach(() => {const t=document.createElement('div');t.className='aw26-track';t.innerHTML='<div class="aw26-fill"></div>';bars.append(t);});
@@ -96,16 +108,16 @@
       index=Math.max(0,Math.min(slides.length-1,n)); elapsed=0; last=0;
       cancelAnimationFrame(countRaf);
       const slide=slides[index], body=q('.aw26-body');
-      overlay.style.background=slide.bg;overlay.style.color=slide.fg;
+      overlay.dataset.step=String(index);
       fills.forEach((f,j)=>f.style.width=j<index||slide.final&&j===index?'100%':'0%');
       q('.aw26-prev').disabled=index===0;q('.aw26-next').disabled=!!slide.final;
       q('.aw26-pause').hidden=!!slide.final;
-      if(slide.intro) body.innerHTML='<div class="aw26-slide"><div class="aw26-label">Твой год в АНОНЕ.</div><div class="aw26-num aw26-intro">2026</div><div class="aw26-emoji">👀</div></div>';
+      if(slide.intro) body.innerHTML='<div class="aw26-slide"><div class="aw26-kicker">01 / 05</div><div class="aw26-intro-card"><span class="aw26-intro-mark">💬</span><div class="aw26-intro-title">Твой год<br>в АНОНЕ</div><div class="aw26-intro-year">2026</div></div></div>';
       else if(slide.final) {
-        body.innerHTML='<div class="aw26-slide final"><h2 class="aw26-heading">МОЙ 2026.</h2>'+grid(stats,true)+'<button type="button" class="aw26-share">Поделиться в Stories</button><div class="aw26-caption">'+CAPTION+'</div><div class="aw26-status" role="status" hidden></div><a class="aw26-fallback" hidden target="_blank" rel="noopener noreferrer">Открыть картинку</a></div>';
+        body.innerHTML='<div class="aw26-slide final"><div class="aw26-kicker">05 / 05</div><h2 class="aw26-heading">Мой 2026</h2>'+grid(stats,true)+'<button type="button" class="aw26-share">Поделиться в Stories</button><div class="aw26-caption">'+CAPTION+'</div><div class="aw26-status" role="status" hidden></div><a class="aw26-fallback" hidden target="_blank" rel="noopener noreferrer">Открыть картинку</a></div>';
         q('.aw26-share').onclick=share;
       } else {
-        body.innerHTML='<div class="aw26-slide"><h2 class="aw26-heading">'+slide.heading+'</h2>'+grid(slide.items)+'</div>';
+        body.innerHTML='<div class="aw26-slide"><div class="aw26-kicker">0'+(index+1)+' / 05</div><h2 class="aw26-heading">'+slide.heading+'</h2>'+grid(slide.items)+'</div>';
         const counters=[...body.querySelectorAll('[data-aw-value]')];
         const start=performance.now();
         function count(t){
