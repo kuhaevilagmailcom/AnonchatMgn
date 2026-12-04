@@ -22,18 +22,18 @@ LAUNCH = int(datetime(YEAR, 12, 1, tzinfo=TZ).timestamp())
 CAPTION = "Мои итоги года в @AnonChatMgn_Bot"
 # Stable order shared by the PNG and the signed payload.
 TILES = (
-    ("messages", "Сообщения", "", "#3554ff", "#ffffff"),
-    ("dialogs", "Диалоги", "", "#ffbd19", "#171717"),
-    ("ratings", "Положительные", "оценки", "#ff4488", "#ffffff"),
-    ("referrals", "Приглашения", "", "#ff593e", "#ffffff"),
-    ("games", "Игры", "", "#7b42f5", "#ffffff"),
-    ("battle_games", "Битва мнений", "", "#ffd9e8", "#171717"),
-    ("number_games", "Числа", "", "#f9ee68", "#171717"),
-    ("achievements", "Достижения", "", "#c6b8ff", "#171717"),
-    ("best_streak", "Серия, дни", "", "#ff593e", "#ffffff"),
-    ("member_days", "В АНОНЕ, дни", "", "#86dcff", "#171717"),
-    ("longest_minutes", "Рекорд, мин", "за 90 дней", "#ffbd19", "#171717"),
-    ("total_minutes", "Общение, мин", "за 90 дней", "#3554ff", "#ffffff"),
+    ("messages", "Сообщения", "", "#f4a8d5", "#20121c"),
+    ("dialogs", "Диалоги", "", "#ece8e1", "#171719"),
+    ("ratings", "Лайки", "", "#242426", "#f8f6f3"),
+    ("referrals", "Приглашения", "", "#242426", "#f8f6f3"),
+    ("games", "Игры", "", "#242426", "#f8f6f3"),
+    ("battle_games", "Битва мнений", "", "#242426", "#f8f6f3"),
+    ("number_games", "Числа", "", "#242426", "#f8f6f3"),
+    ("achievements", "Достижения", "", "#242426", "#f8f6f3"),
+    ("best_streak", "Серия, дни", "", "#242426", "#f8f6f3"),
+    ("member_days", "В АНОНЕ, дни", "", "#242426", "#f8f6f3"),
+    ("longest_minutes", "Рекорд, мин", "90 дней", "#242426", "#f8f6f3"),
+    ("total_minutes", "Общение, мин", "90 дней", "#242426", "#f8f6f3"),
 )
 KEYS = tuple(tile[0] for tile in TILES)
 TTL = 600
@@ -110,7 +110,7 @@ def read_card(secret, token, now=None):
 
 
 def story_png(values, font_path):
-    image = Image.new("RGB", (1080, 1920), "#141419")
+    image = Image.new("RGB", (1080, 1920), "#101012")
     draw = ImageDraw.Draw(image)
 
     def font(size):
@@ -128,21 +128,20 @@ def story_png(values, font_path):
             f = font(size)
         draw.text((x, y), value, fill=color, font=f, anchor="lt")
 
-    text(66, 122, "АНОН МГН / ИТОГИ ГОДА", 36)
-    text(60, 203, "МОЙ 2026.", 140)
-    # Twelve equally sized square tiles. Leave safe space for Telegram UI.
-    size = 300
-    gap = 18
+    text(66, 130, "АНОН МГН", 38, "#a6a2a7")
+    text(66, 202, "Мой 2026", 140, "#f9f7f5")
+    size, gap = 300, 18
     for i, (key, label, sub, bg, fg) in enumerate(TILES):
         x = 72 + (i % 3) * (size + gap)
         y = 410 + (i // 3) * (size + gap)
-        draw.rounded_rectangle((x, y, x + size, y + size), radius=38, fill=bg)
-        text(x + 24, y + 34, label, 31, fg, size - 48)
+        draw.rounded_rectangle((x, y, x + size, y + size), radius=28, fill=bg)
+        text(x + 24, y + 24, f"{i + 1:02d}", 25, fg, size - 48)
+        text(x + 24, y + 119, format(values[key], ",").replace(",", " "),
+             76, fg, size - 48)
+        text(x + 24, y + 218, label, 31, fg, size - 48)
         if sub:
-            text(x + 24, y + 73, sub, 25, fg, size - 48)
-        text(x + 24, y + 174, format(values[key], ",").replace(",", " "),
-             68, fg, size - 48)
-    text(72, 1735, "@AnonChatMgn_Bot", 41)
+            text(x + 24, y + 258, sub, 23, fg, size - 48)
+    text(72, 1735, "@AnonChatMgn_Bot", 38, "#a6a2a7")
     out = io.BytesIO()
     image.save(out, format="PNG", optimize=False)
     return out.getvalue()
