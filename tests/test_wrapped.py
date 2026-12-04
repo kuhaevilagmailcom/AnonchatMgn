@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace
 
 from PIL import Image
-from anonchat.wrapped import START, LAUNCH, END, TTL, KEYS, available, recap, sign_card, read_card, story_png
+from anonchat.wrapped import START, LAUNCH, END, TTL, KEYS, available, recap, sign_card, read_card, story_png, story_details
 
 
 class WrappedTests(unittest.TestCase):
@@ -48,6 +48,19 @@ class WrappedTests(unittest.TestCase):
             self.assertIsNone(asyncio.run(recap(server, 123, row)))
         with patch("anonchat.wrapped.time.time", return_value=END):
             self.assertIsNone(asyncio.run(recap(server, 123, row)))
+
+    def test_story_details(self):
+        server = SimpleNamespace(db=SimpleNamespace(_fetchone=AsyncMock(side_effect=[
+            {"max_messages": 712}, {"best_day": 965}
+        ])))
+        with patch("anonchat.wrapped.time.time", return_value=LAUNCH):
+            details = asyncio.run(story_details(server, 123, {"xp": 456}, self.values))
+        self.assertEqual(details["average_per_day"], round(12847 / (self.values["member_days"] + 1)))
+        self.assertEqual(details["max_dialog_messages"], 712)
+        self.assertEqual(details["best_day_messages"], 965)
+        self.assertEqual(details["crystal_balance"], 456)
+        self.assertEqual(details["rank"]["title"], "Легенда")
+        self.assertEqual(len(server.db._fetchone.await_args_list), 2)
 
     def test_png(self):
         data = story_png(self.values, Path("miniapp/web/stats/assets/fonts/Bounded.ttf"))
