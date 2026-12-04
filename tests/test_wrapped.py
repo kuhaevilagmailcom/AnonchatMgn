@@ -12,7 +12,13 @@ from anonchat.wrapped import START, LAUNCH, END, TTL, KEYS, available, recap, si
 
 class WrappedTests(unittest.TestCase):
     def setUp(self):
-        self.values = dict(zip(KEYS, (12847, 384, 42, 18)))
+        self.values = {
+            "messages": 12847, "dialogs": 384, "ratings": 96, "referrals": 7,
+            "games": 42, "battle_games": 25, "number_games": 17, "achievements": 3,
+            "best_streak": 18, "member_days": (LAUNCH - START) // 86400,
+            "longest_minutes": 342, "total_minutes": 1734,
+        }
+        self.assertEqual(set(self.values), set(KEYS))
 
     def test_window(self):
         self.assertFalse(available(LAUNCH - 1))
@@ -32,9 +38,10 @@ class WrappedTests(unittest.TestCase):
 
     def test_real_counters(self):
         server = SimpleNamespace(db=SimpleNamespace(engagement_state=AsyncMock(return_value={
-            "games_total": 42, "best_streak": 18
-        })))
-        row = {"created_at": START, "messages": 12847, "dialogs": 384}
+            "games_total": 42, "best_streak": 18, "battle_games_total": 25,
+            "number_games_total": 17, "achievements": '["a","b","c"]'
+        }), _fetchone=AsyncMock(side_effect=[{"n": 7}, {"longest": 342 * 60, "total": 1734 * 60}])))
+        row = {"created_at": START, "messages": 12847, "dialogs": 384, "good_ratings": 96}
         with patch("anonchat.wrapped.time.time", return_value=LAUNCH):
             self.assertEqual(asyncio.run(recap(server, 123, row)), self.values)
             row["created_at"] = START - 1
