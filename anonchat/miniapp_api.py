@@ -2778,6 +2778,8 @@ class MiniAppServer:
         app.router.add_get("/api/miniapp/health", self.health)
         app.router.add_get("/api/miniapp/ws", self.websocket)
         app.router.add_get("/api/miniapp/me", self.me)
+        from .wrapped import install_wrapped_routes
+        install_wrapped_routes(app, self)
         app.router.add_get("/api/miniapp/status", self.status)
         app.router.add_get("/api/miniapp/chat/state", self.chat_state)
         app.router.add_post("/api/miniapp/chat/text", self.chat_send_text)

@@ -1298,6 +1298,7 @@ if (typeof window === 'undefined') {
     window.addEventListener('pageshow',()=>{syncStatus(true);if(state.status==='paired')syncChat(true)});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden){syncStatus(true);if(state.status==='paired')syncChat(true)}});
     try{if(tgAtLeast('6.1'))tg.BackButton.onClick(()=>{
+      if(window.closeAnonWrapped?.())return;
       if(state.modal)closeModal();
       else if(state.page!=='home')go('home');
       else tg.close();
@@ -1323,6 +1324,7 @@ if (typeof window === 'undefined') {
       clearTimeout(watchdog);
       appEl?.classList.add('ready');
       setTimeout(()=>bootEl?.classList.add('hide'),180);
+      window.initAnonWrapped?.({request,apiBase,tg,toast,autoOpen:()=>state.status==='free'&&!state.modal&&state.page==='home'}).catch(e=>console.warn('Wrapped unavailable',e));
     }
   }
   boot();
