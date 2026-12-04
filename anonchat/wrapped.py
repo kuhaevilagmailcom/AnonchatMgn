@@ -121,15 +121,16 @@ def story_png(values, font_path):
                 continue
         return ImageFont.load_default(size=size)
 
-    def text(x, y, value, size, color="#ffffff", max_width=900):
+    def text(x, y, value, size, color="#ffffff", max_width=900, heavy=False):
         f = font(size)
-        while draw.textlength(value, font=f) > max_width and size > 20:
+        while draw.textlength(value, font=f) + (max(2, size // 25) * 2 if heavy else 0) > max_width and size > 20:
             size -= 4
             f = font(size)
-        draw.text((x, y), value, fill=color, font=f, anchor="lt")
+        draw.text((x, y), value, fill=color, font=f, anchor="lt",
+                  stroke_width=max(2, size // 25) if heavy else 0, stroke_fill=color)
 
     text(66, 130, "АНОН МГН", 38, "#a6a2a7")
-    text(66, 202, "Мой 2026", 140, "#f9f7f5")
+    text(66, 202, "Мой 2026", 154, "#f9f7f5", heavy=True)
     size, gap = 300, 18
     for i, (key, label, sub, bg, fg) in enumerate(TILES):
         x = 72 + (i % 3) * (size + gap)
@@ -137,7 +138,7 @@ def story_png(values, font_path):
         draw.rounded_rectangle((x, y, x + size, y + size), radius=28, fill=bg)
         text(x + 24, y + 24, f"{i + 1:02d}", 25, fg, size - 48)
         text(x + 24, y + 119, format(values[key], ",").replace(",", " "),
-             76, fg, size - 48)
+             94, fg, size - 48, heavy=True)
         text(x + 24, y + 218, label, 31, fg, size - 48)
         if sub:
             text(x + 24, y + 258, sub, 23, fg, size - 48)
