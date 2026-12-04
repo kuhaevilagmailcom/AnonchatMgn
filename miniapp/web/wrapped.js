@@ -27,7 +27,7 @@
       .aw26-emoji{font-size:clamp(46px,12vh,78px);line-height:1.15}.aw26-num{font-size:clamp(44px,17vw,108px);line-height:.98;font-weight:950;letter-spacing:-.08em;max-width:100%;overflow-wrap:anywhere;animation:aw26-pop .72s cubic-bezier(.16,1,.3,1) both;font-variant-numeric:tabular-nums}
       .aw26-label{font-size:clamp(20px,5.5vw,32px);line-height:1.05;font-weight:850;letter-spacing:-.035em;animation:aw26-rise .5s .14s both}.aw26-intro{font-size:clamp(60px,23vw,130px);transform:rotate(-7deg);animation:aw26-intro .8s cubic-bezier(.16,1,.3,1) both}
       .aw26-tile{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#fff;color:#161616;border-radius:18px;padding:13px 15px;text-align:left;font-size:14px;font-weight:700;animation:aw26-rise .5s var(--delay,0s) both}.aw26-tile b{font-size:clamp(19px,6vw,29px);letter-spacing:-.05em;overflow-wrap:anywhere;text-align:right}
-      .aw26-share{width:100%;border:0;border-radius:16px;background:white;color:#2647ff!important;font-size:16px!important;font-weight:850!important;padding:16px;margin-top:8px}.aw26-share:disabled{opacity:.6;cursor:wait}.aw26-caption{font-size:12px;opacity:.8}.aw26-fallback{font-size:13px;color:inherit}
+      .aw26-share{width:100%;border:0;border-radius:16px;background:white;color:#2647ff!important;font-size:16px!important;font-weight:850!important;padding:16px;margin-top:8px}.aw26-share:disabled{opacity:.6;cursor:wait}.aw26-caption{font-size:12px;opacity:.8}.aw26-status{font-size:13px;font-weight:650}.aw26-fallback{font-size:13px;color:inherit}
       .aw26-pause{background:transparent;border:0;font-size:12px!important;font-weight:800!important}
       @keyframes aw26-pop{0%{opacity:0;transform:scale(.6) translateY(28px)}65%{opacity:1;transform:scale(1.04)}100%{opacity:1;transform:scale(1)}}
       @keyframes aw26-rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
@@ -71,7 +71,7 @@
       q('.aw26-pause').hidden=!!slide.final;
       if(slide.intro) body.innerHTML='<div class="aw26-slide"><div class="aw26-label">Твой год в АНОНЕ.</div><div class="aw26-num aw26-intro">2026</div><div class="aw26-emoji">👀</div></div>';
       else if(slide.final) {
-        body.innerHTML='<div class="aw26-slide"><div class="aw26-label" style="font-size:40px">МОЙ 2026.</div>'+stats.map((item,j)=>'<div class="aw26-tile" style="--delay:'+j*.07+'s"><span>'+item.tile+'</span><b>'+fmt(item.value)+(j===3?' дн.':'')+'</b></div>').join('')+'<button type="button" class="aw26-share">Поделиться в Stories</button><div class="aw26-caption">'+CAPTION+'</div><a class="aw26-fallback" hidden target="_blank" rel="noopener noreferrer">Открыть картинку</a></div>';
+        body.innerHTML='<div class="aw26-slide"><div class="aw26-label" style="font-size:40px">МОЙ 2026.</div>'+stats.map((item,j)=>'<div class="aw26-tile" style="--delay:'+j*.07+'s"><span>'+item.tile+'</span><b>'+fmt(item.value)+(j===3?' дн.':'')+'</b></div>').join('')+'<button type="button" class="aw26-share">Поделиться в Stories</button><div class="aw26-caption">'+CAPTION+'</div><div class="aw26-status" role="status" hidden></div><a class="aw26-fallback" hidden target="_blank" rel="noopener noreferrer">Открыть картинку</a></div>';
         q('.aw26-share').onclick=share;
       } else {
         body.innerHTML='<div class="aw26-slide"><div class="aw26-emoji">'+slide.emoji+'</div><div class="aw26-num">0</div><div class="aw26-label">'+slide.label+'</div></div>';
@@ -105,6 +105,9 @@
     async function share(){
       const button=q('.aw26-share');if(!button||button.disabled)return;
       button.disabled=true;button.textContent='Готовим картинку…';
+      const status=q('.aw26-status');
+      const message=text=>{if(status){status.textContent=text;status.hidden=!text;}else toast?.(text);};
+      message('');
       try{
         const result=await request('/api/miniapp/wrapped/share',{method:'POST',body:'{}'});
         if(!overlay.contains(button)||overlay.hidden)return;
@@ -114,11 +117,11 @@
         const fallback=q('.aw26-fallback');fallback.href=url.href;fallback.hidden=false;
         if(typeof tg.shareToStory==='function'&&(!tg.isVersionAtLeast||tg.isVersionAtLeast('7.8'))){
           try{tg.shareToStory(url.href,{text:CAPTION});}
-          catch(_){toast?.('Открой картинку и добавь её в Stories вручную');}
+          catch(_){message('Открой картинку и добавь её в Stories вручную');}
         }else if(typeof tg.downloadFile==='function'&&tg.isVersionAtLeast?.('8.0')){
-          tg.downloadFile({url:url.href,file_name:'anon-mgn-2026.png'});toast?.('Добавь картинку в Stories вручную');
-        }else{toast?.('Открой картинку и добавь её в Stories вручную');}
-      }catch(e){toast?.(e.message||'Не удалось подготовить картинку');}
+          tg.downloadFile({url:url.href,file_name:'anon-mgn-2026.png'});message('Добавь картинку в Stories вручную');
+        }else{message('Открой картинку и добавь её в Stories вручную');}
+      }catch(e){message(e.message||'Не удалось подготовить картинку');}
       finally{if(overlay.contains(button)){button.disabled=false;button.textContent='Поделиться в Stories';}}
     }
     q('.aw26-close').onclick=close;q('.aw26-prev').onclick=()=>move(-1);q('.aw26-next').onclick=()=>move(1);
