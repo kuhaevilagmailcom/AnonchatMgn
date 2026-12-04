@@ -49,6 +49,7 @@ jobs:
           - test_city_pets
           - test_city_progression
           - test_manual_invoices
+          - test_wrapped
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -81,6 +82,7 @@ jobs:
           node-version: "22"
       - run: |
           node --check miniapp/web/app.js
+          node --check miniapp/web/wrapped.js
           node --check miniapp/web/admin.js
           node --check miniapp/web/realtime.js
           node --check miniapp/web/city.js
