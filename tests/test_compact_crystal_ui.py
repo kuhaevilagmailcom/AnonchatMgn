@@ -1,4 +1,6 @@
 """Compact button-first UX and unambiguous internal crystal currency."""
+from unittest.mock import patch
+
 from anonchat import keyboards as K, texts
 from anonchat.commands import ADMIN_VISIBLE, COMMANDS
 from anonchat.handlers.nft_giveaway import Giveaway, _keyboard, _message
@@ -10,7 +12,8 @@ def _labels(markup) -> list[str]:
 
 
 def test_main_menu_is_compact_and_chat_first() -> None:
-    labels = _labels(K.menu_keyboard("free", nft_active=True))
+    with patch("anonchat.keyboards.wrapped_available", return_value=False):
+        labels = _labels(K.menu_keyboard("free", nft_active=True))
     assert labels[0] == "Начать общение"
     assert labels == [
         "Начать общение", "Розыгрыш", "Профиль", "Топ", "Настройки", "Правила",
