@@ -15,6 +15,7 @@ from aiogram.types import (
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from .pack import ICONS
+from .wrapped import available as wrapped_available
 
 # callback_data
 CB_CONNECT = "act:connect"
@@ -54,6 +55,7 @@ CB_SUBSCRIBE_REWARD = "profile:subscribe"
 CB_SUBSCRIBE_CHECK = "profile:subscribe:check"
 
 MINIAPP_PUBLIC_URL = "https://t.me/AnonChatMgn_Bot/anonmgn?startapp=ui_icons_31"
+WRAPPED_PUBLIC_URL = "https://t.me/AnonChatMgn_Bot/anonmgn?startapp=wrapped2026"
 
 
 #: Bot API принимает только эти три цвета кнопки («warning» отвергает — проверено живьём)
@@ -108,6 +110,9 @@ def menu_keyboard(
         return b.as_markup()
     else:
         _button(b, "Начать общение", callback_data=CB_CONNECT, icon="view", style="success")
+        show_wrapped = wrapped_available()
+        if show_wrapped:
+            _button(b, "Итоги года", url=WRAPPED_PUBLIC_URL, icon="gift", style="primary")
         if nft_active:
             _button(b, "Розыгрыш", callback_data="nft:open", icon="gift", style="primary")
     _button(b, "Профиль", callback_data=CB_PROFILE, icon="profile")
@@ -118,6 +123,8 @@ def menu_keyboard(
         _button(b, "Опрос", callback_data=CB_POLL, icon="ticket", style="primary")
     rows = [1, 2, 2] if not poll_active else [1, 2, 2, 1]
     if nft_active:
+        rows.insert(1, 1)
+    if show_wrapped:
         rows.insert(1, 1)
     if admin:
         _button(b, "Панель модератора", callback_data=CB_ADMIN_PANEL, icon="bonus", style="primary")
