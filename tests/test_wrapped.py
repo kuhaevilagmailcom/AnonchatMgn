@@ -62,6 +62,25 @@ class WrappedTests(unittest.TestCase):
         self.assertEqual(details["rank"]["title"], "Легенда")
         self.assertEqual(len(server.db._fetchone.await_args_list), 2)
 
+    def test_start_menu_button(self):
+        from anonchat import keyboards as K
+
+        for nft_active in (False, True):
+            with patch("anonchat.keyboards.wrapped_available", return_value=True):
+                keyboard = K.menu_keyboard("free", nft_active=nft_active, poll_active=True, admin=True)
+                rows = keyboard.inline_keyboard
+                self.assertEqual([b.text for b in rows[0]], ["Начать общение"])
+                self.assertEqual([b.text for b in rows[1]], ["Итоги года"])
+                self.assertEqual(rows[1][0].url, K.WRAPPED_PUBLIC_URL)
+                self.assertEqual(rows[1][0].callback_data, None)
+                self.assertEqual(rows[-1][0].text, "Панель модератора")
+                if nft_active:
+                    self.assertEqual([b.text for b in rows[2]], ["Розыгрыш"])
+                for status in ("paired", "queued"):
+                    self.assertFalse(any(b.text == "Итоги года" for row in K.menu_keyboard(status).inline_keyboard for b in row))
+            with patch("anonchat.keyboards.wrapped_available", return_value=False):
+                self.assertFalse(any(b.text == "Итоги года" for row in K.menu_keyboard("free", nft_active=nft_active).inline_keyboard for b in row))
+
     def test_png(self):
         data = story_png(self.values, Path("miniapp/web/stats/assets/fonts/Bounded.ttf"))
         with Image.open(io.BytesIO(data)) as img:
