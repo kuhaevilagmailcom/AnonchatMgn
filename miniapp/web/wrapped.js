@@ -9,12 +9,15 @@
     initialized = true;
     let data;
     try { data = await request('/api/miniapp/wrapped'); } catch (_) { return; }
-    if (!data?.available || !data.stats) return;
+    if (!data?.available || !data.stats) {
+      if(tg.initDataUnsafe?.start_param==='wrapped2026')toast?.('Итоги года пока недоступны');
+      return;
+    }
     const fmt = n => new Intl.NumberFormat('ru-RU').format(Math.max(0,Number(n)||0));
     const s = data.stats, d=data.details||{};
     const style = document.createElement('style');
     style.textContent = `
-      .aw26-entry{display:flex;width:100%;margin:12px 0;padding:16px;justify-content:space-between;border:0;border-radius:16px;background:#f4a8d5;color:#20121c;font:800 17px/1.2 system-ui,sans-serif;cursor:pointer;text-align:left}
+      .aw26-entry{display:flex;width:100%;margin:12px 0;padding:16px;justify-content:center;align-items:center;border:0;border-radius:16px;background:#f4a8d5;color:#20121c;font:800 17px/1.2 system-ui,sans-serif;cursor:pointer;text-align:center}
       .aw26{position:fixed;inset:0;z-index:2147483000;display:flex;flex-direction:column;background:#101012;color:#fff;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow:hidden;padding:max(16px,env(safe-area-inset-top),var(--tg-content-safe-area-inset-top,0px)) max(24px,env(safe-area-inset-right),var(--tg-content-safe-area-inset-right,0px)) max(24px,env(safe-area-inset-bottom),var(--tg-content-safe-area-inset-bottom,0px)) max(24px,env(safe-area-inset-left),var(--tg-content-safe-area-inset-left,0px));box-sizing:border-box;touch-action:none;user-select:none;transition:background .34s cubic-bezier(.2,.8,.2,1),color .25s ease}
       .aw26[hidden],.aw26 [hidden]{display:none!important}.aw26 *{box-sizing:border-box}
       .aw26-bars{display:flex;gap:3px;flex-shrink:0;width:100%;max-width:500px;align-self:center;z-index:2;margin-bottom:8px;pointer-events:none}
@@ -46,7 +49,7 @@
     `;
     document.head.append(style);
     const entry=document.createElement('button');entry.type='button';entry.className='aw26-entry';
-    entry.textContent='Мои итоги 2026';
+    entry.textContent='🎉 Итоги года';
     document.querySelector('[data-page="home"] .hero')?.after(entry);
     const overlay=document.createElement('section');overlay.className='aw26';overlay.hidden=true;
     overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Итоги года. Нажми слева для предыдущего экрана или справа для следующего.');
