@@ -3,12 +3,30 @@ from functools import lru_cache
 from pathlib import Path
 
 from .music_requested import key, track_key
+from .music_categories import valid_year
 
 
 @lru_cache(maxsize=1)
 def client():
     from yandex_music import Client
     return Client().init(timeout=15)
+
+
+def release_year(track):
+    years = []
+    for album in getattr(track, "albums", None) or []:
+        year = valid_year(getattr(album, "year", None))
+        if year is None:
+            date = str(getattr(album, "release_date", "") or "")
+            year = valid_year(date[:4])
+        if year is not None:
+            years.append(year)
+    return min(years) if years else None
+
+
+def release_year_for_id(track_id):
+    tracks = client().tracks([str(track_id)], timeout=15) or []
+    return release_year(tracks[0]) if tracks else None
 
 
 def find(artist, title):
@@ -28,7 +46,8 @@ def find(artist, title):
                if album_id else f"https://music.yandex.ru/track/{track.id}")
         return {"artist": artist, "title": title, "yandex_id": str(track.id),
                 "source_url": url, "duration_ms": track.duration_ms,
-                "preview_duration_ms": track.preview_duration_ms}
+                "preview_duration_ms": track.preview_duration_ms,
+                "release_year": release_year(track)}
     return None
 
 

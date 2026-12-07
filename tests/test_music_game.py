@@ -11,6 +11,8 @@ from anonchat.music_game import guess, vote_next, lock, public_state, result_tex
 
 from anonchat.music_game import matches, normalize, transliterate, suggest_tracks, _suggestion_index
 from unittest.mock import patch
+from anonchat.music_categories import category_pool, enrich_track, category_title, valid_year
+from anonchat.yandex_catalog import release_year
 
 
 class MusicAnswers(unittest.TestCase):
@@ -25,6 +27,30 @@ class MusicAnswers(unittest.TestCase):
         self.assertNotIn("internal operator note", text)
         self.assertIn("Mini App", ANSWER_RULES)
         self.assertLess(len(ANSWER_RULES), 350)
+
+    def test_categories_use_playlists_and_release_years(self):
+        tracks = [
+            {"artist": "A", "title": "Old", "categories": [], "release_year": 2011},
+            {"artist": "B", "title": "Radio", "categories": ["radio_2013_2018"], "release_year": None},
+            {"artist": "C", "title": "TikTok", "categories": ["tiktok_1", "rap"], "release_year": 2021},
+            {"artist": "D", "title": "Charts", "categories": ["charts_2023_2024"], "release_year": None},
+            {"artist": "E", "title": "New", "categories": [], "release_year": 2026},
+            {"artist": "F", "title": "Unknown", "categories": ["rap"], "release_year": None},
+        ]
+        for category, indices in {"all": range(6), "retro": [0], "2013_2018": [1],
+                                  "2019_2022": [2], "2023_2024": [3], "2025_2026": [4],
+                                  "tiktok": [2], "rap": [2, 5], "hits": [1, 2, 3],
+                                  "invalid": []}.items():
+            self.assertEqual(category_pool(tracks, category), [tracks[i] for i in indices], category)
+        enriched = enrich_track({"artist": "C", "title": "TikTok"}, {("c", "tiktok"): {"rap"}}, {("c", "tiktok"): 2021})
+        self.assertEqual(enriched["release_year"], 2021)
+        self.assertEqual(enriched["categories"], ["rap"])
+        self.assertEqual(category_title({"game_category": "tiktok"}), "TikTok хиты")
+        self.assertIsNone(valid_year(True))
+        self.assertIsNone(valid_year("unknown"))
+        self.assertEqual(release_year(SimpleNamespace(albums=[
+            SimpleNamespace(year=2025), SimpleNamespace(year=None, release_date="2017-01-02")
+        ])), 2017)
 
     def test_title_artist_alias(self):
         track = {"title": "Малиновая Лада", "artist": "GAYAZOV$ BROTHER$",

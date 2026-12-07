@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 from scripts.build_music_catalog import build
 from anonchat.music_requested import requested_tracks, track_key, key
-from anonchat.yandex_catalog import find as find_yandex, download_public_preview
+from anonchat.yandex_catalog import find as find_yandex, download_public_preview, release_year_for_id
 
 log = logging.getLogger("music-sync")
 DEST = Path("data/music").resolve()
@@ -135,12 +135,19 @@ def index_yandex(query="", limit=25):
     for target in targets:
         ident = json.dumps(track_key(target), ensure_ascii=False)
         old = index.get(ident, {})
-        if old.get("match") or time.time() - old.get("checked_at", 0) < 86400:
+        previous_match = old.get("match")
+        if previous_match and "release_year" in previous_match:
+            continue
+        if not previous_match and time.time() - old.get("checked_at", 0) < 86400:
             continue
         if scanned >= limit:
             break
         try:
-            match = find_yandex(target["artist"], target["title"])
+            if previous_match:
+                # Enrich already indexed recordings without downloading any audio again.
+                match = {**previous_match, "release_year": release_year_for_id(previous_match["yandex_id"])}
+            else:
+                match = find_yandex(target["artist"], target["title"])
         except Exception:
             log.warning("Yandex search unavailable; will retry next cycle", exc_info=True)
             break

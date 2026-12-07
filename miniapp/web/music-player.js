@@ -95,6 +95,7 @@ function render(s){
   if(changed){answerInput.value='';closeSuggestions();}
   if(!s.can_guess)closeSuggestions();
   state=s;showRound(s.round,s.rounds);renderGuesses(s);
+  $('categoryName').textContent=s.category&&s.category!=='Все песни'?s.category.toUpperCase():'УГАДАЙ ПЕСНЮ';
   $('scoreboard').hidden=false;$('myScore').textContent=s.score;$('peerScore').textContent=s.partner_score;
   $('myAttempts').textContent=s.attempts+' / 5 попыток';$('peerAttempts').textContent=s.partner_attempts+' / 5 попыток';
   const active=s.connected&&s.status==='active', ended=s.status==='round_done'||s.status==='finished';

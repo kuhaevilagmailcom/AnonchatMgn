@@ -62,7 +62,8 @@ def build(manifest, dest):
                         "aliases": item.get("aliases", []), "permission_confirmed": True,
                         "full_track_permission": full, "clips": clips,
                         "credit": item.get("credit", ""), "license": item.get("license", ""),
-                        "source_url": item.get("source_url", "")})
+                        "source_url": item.get("source_url", ""),
+                        "release_year": item.get("release_year")})
     temporary = dest / "catalog.json.tmp"
     temporary.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(dest / "catalog.json")

@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 from . import dice_duels as DD, word_game as WG, keyboards as K
 from .music_requested import requested_keys, is_requested, requested_tracks
+from .music_categories import CATEGORIES, catalog_metadata, enrich_track, category_pool, category_title
 from functools import lru_cache
 from .pack import ICONS
 from . import live_chat
@@ -62,6 +63,7 @@ def load_catalog() -> list[dict]:
         return []
     out, seen = [], set()
     wanted = requested_keys()
+    tags, years = catalog_metadata(catalog_path().parent)
     for entry in raw:
         if not isinstance(entry, dict):
             continue
@@ -102,14 +104,15 @@ def load_catalog() -> list[dict]:
         aliases = entry.get("aliases", [])
         if not isinstance(aliases, list):
             aliases = []
-        out.append({"title": title, "artist": artist, "clips": clips,
+        out.append(enrich_track({"title": title, "artist": artist, "clips": clips,
+                    "release_year": entry.get("release_year"),
                     "aliases": [a for a in aliases if isinstance(a, str) and 0 < len(a) <= 200],
                     "title_aliases": [a for a in (entry.get("title_aliases") or []) if isinstance(a, str) and 0 < len(a) <= 200] if isinstance(entry.get("title_aliases"), list) else [],
                     "artist_aliases": [a for a in (entry.get("artist_aliases") or []) if isinstance(a, str) and 0 < len(a) <= 200] if isinstance(entry.get("artist_aliases"), list) else [],
                     "credit": str(entry.get("credit", ""))[:300],
                     "license": str(entry.get("license", ""))[:100],
                     "source_url": str(entry.get("source_url", ""))[:500],
-                    "provider": str(entry.get("provider", ""))[:60]})
+                    "provider": str(entry.get("provider", ""))[:60]}, tags, years))
     return out
 
 
@@ -224,6 +227,16 @@ def markup(*rows):
     ])
 
 
+def category_keyboard(catalog):
+    rows = []
+    for key, title in CATEGORIES.items():
+        count = len(category_pool(catalog, key))
+        rows.append([(f"{title} · {count}" if count >= ROUNDS else f"{title} · скоро",
+                      f"game:music:category:{key}")])
+    rows.append([("Назад", K.CB_GAMES)])
+    return markup(*rows)
+
+
 def pair(row):
     return int(row["user_a"]), int(row["user_b"])
 
@@ -281,7 +294,7 @@ async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
                 if not current(ctx, row):
                     raise RuntimeError("Pair ended")
                 prefix = "Следующий отрывок готов!\n\n" if advanced else ""
-                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nУгадывай в Mini App. В чате можно свободно общаться.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
+                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nКатегория: {category_title(track)}\nУгадывай в Mini App. В чате можно свободно общаться.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
             return
         for uid in pair(row):
             if wrong_count(row, uid) >= MAX_WRONG:
@@ -605,6 +618,7 @@ def public_state(ctx, row, uid):
     votes = int(row["answer_b"] or 0) if active and last_clip else 0
     return {
         "game": int(row["id"]), "round": rnd, "rounds": ROUNDS, "stage": stage,
+        "category": category_title(track),
         "status": status, "connected": current(ctx, row),
         "attempts": MAX_WRONG - wrong_count(row, uid),
         "guesses": guess_history(row, uid),
@@ -633,7 +647,7 @@ async def callback(event, ctx):
     parts = (event.data or "").split(":")
     action = parts[2] if len(parts) >= 3 else ""
     async with lock(uid, partner):
-        if action == "menu":
+        if action in ("menu", "category"):
             if WG.active_for_pair(uid, partner) or DD.active_for_pair(ctx.mm, uid, partner):
                 await ctx.ack("Сначала заверши текущую игру", alert=True)
                 return
@@ -653,11 +667,11 @@ async def callback(event, ctx):
                         [("Завершить", f"game:music:stop:{gid}")],
                     ))
                 elif uid != existing["inviter_id"]:
-                    await ctx.reply("🎵 Собеседник приглашает сыграть.\n\n" + ANSWER_RULES, markup(
+                    await ctx.reply(f"🎵 <b>Собеседник приглашает сыграть</b>\n\nКатегория: <b>{html.escape(category_title(track_for(existing)))}</b>\n\n" + ANSWER_RULES, markup(
                         [("Играть", f"game:music:yes:{gid}"), ("Не сейчас", f"game:music:no:{gid}")],
                     ))
                 else:
-                    await ctx.reply("🎵 Ожидаем согласия собеседника.\n\n" + ANSWER_RULES, markup(
+                    await ctx.reply(f"🎵 <b>Ожидаем согласия собеседника</b>\n\nКатегория: <b>{html.escape(category_title(track_for(existing)))}</b>\n\n" + ANSWER_RULES, markup(
                         [("Отменить", f"game:music:stop:{gid}")],
                     ))
                 return
@@ -665,9 +679,23 @@ async def callback(event, ctx):
                 await ctx.ack('Mini App недоступен. Попробуй позже.', alert=True)
                 return
             catalog = load_catalog()
-            if len(catalog) < ROUNDS:
-                await ctx.ack(f"Готовых треков: {len(catalog)}/{ROUNDS}. Для запуска нужно 5.", alert=True)
+            if action == "menu":
+                await ctx.ack()
+                await ctx.reply(
+                    "🎧 <b>Угадай песню</b>\n\nВыбери категорию. В матче будет 5 случайных песен.\n"
+                    "<i>Категории «скоро» откроются, когда будет готово 5 треков.</i>",
+                    category_keyboard(catalog),
+                )
                 return
+            category = parts[3] if len(parts) == 4 else ""
+            if category not in CATEGORIES:
+                await ctx.ack("Категория не найдена", alert=True)
+                return
+            catalog = category_pool(catalog, category)
+            if len(catalog) < ROUNDS:
+                await ctx.ack(f"В категории пока {len(catalog)}/{ROUNDS} готовых песен.", alert=True)
+                return
+            category_label = CATEGORIES[category]
             groups = {}
             for track in catalog:
                 groups.setdefault(normalize(track["artist"]), []).append(track)
@@ -675,6 +703,7 @@ async def callback(event, ctx):
                 selected = [random.choice(group) for group in random.sample(list(groups.values()), ROUNDS)]
             else:
                 selected = random.sample(catalog, ROUNDS)
+            selected = [{**track, 'game_category': category} for track in selected]
             async with db._number_reward_lock:
                 if ctx.mm.partner(uid) != partner or ctx.mm.partner(partner) != uid:
                     await ctx.ack("Диалог завершён", alert=True)
@@ -694,7 +723,7 @@ async def callback(event, ctx):
             await ctx.ack()
             try:
                 await ctx.bot.send_message(
-                    partner, "🎵 Собеседник предлагает сыграть в «Угадай песню»!\n\n" + ANSWER_RULES,
+                    partner, f"🎵 <b>Собеседник приглашает сыграть!</b>\n\nКатегория: <b>{html.escape(category_label)}</b>\n\n" + ANSWER_RULES,
                     parse_mode="HTML",
                     reply_markup=markup(
                         [("Играть", f"game:music:yes:{gid}"), ("Не сейчас", f"game:music:no:{gid}")],
@@ -704,7 +733,7 @@ async def callback(event, ctx):
                 await db.cancel_battle(gid)
                 await ctx.reply("Не удалось отправить приглашение.")
                 return
-            await ctx.reply("🎵 Приглашение отправлено.\n\n" + ANSWER_RULES, markup(
+            await ctx.reply(f"🎵 <b>Приглашение отправлено</b>\n\nКатегория: <b>{html.escape(category_label)}</b>\n\n" + ANSWER_RULES, markup(
                 [("Отменить", f"game:music:stop:{gid}")],
             ))
             return
