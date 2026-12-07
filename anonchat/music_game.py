@@ -492,7 +492,10 @@ async def guess(ctx, partner: int, text: str, *, expected_game=None, expected_ro
             live_chat.private(uid, f"❌ Неверно: {text.strip()[:200]}. Осталось попыток: {remaining}/{MAX_WRONG}.")
             await ctx.bot.send_message(uid, f"❌ Неверно. Осталось попыток: {remaining}/{MAX_WRONG}.")
             return True
-        if wrong_count(fresh, partner) >= MAX_WRONG:
+        partner_bit = 2 if uid == int(fresh["user_a"]) else 1
+        final_clip = int(fresh["answer_a"]) + 1 >= len(track["clips"])
+        if (wrong_count(fresh, partner) >= MAX_WRONG or
+                (final_clip and int(fresh["answer_b"] or 0) & partner_bit)):
             await resolve(ctx, fresh, None)
             return True
         await notify_exhausted(ctx, fresh, uid, partner)
@@ -519,7 +522,7 @@ async def notify_exhausted(ctx, fresh, uid, partner):
 
 
 async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
-    """Advance the shared clip immediately under the pair lock; no consent vote."""
+    """Advance clips immediately; finishing the last clip requires both players to give up."""
     db = ctx.db
     row = await db.get_battle(gid)
     if (row is None or row["game_type"] != "music" or row["status"] != "active"
@@ -534,6 +537,13 @@ async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
         return "stale", stage
     last = stage + 1 >= len(track_for(row)["clips"])
     next_stage = stage if last else stage + 1
+    a, b = pair(row)
+    partner = b if uid == a else a
+    bit = 1 if uid == a else 2
+    votes = int(row["answer_b"] or 0) if last else 0
+    if last and votes & bit:
+        return "waiting", stage
+    next_votes = votes | bit if last else 0
     col = "music_wrong_a" if uid == int(row["user_a"]) else "music_wrong_b"
     history_col = "music_guesses_a" if uid == int(row["user_a"]) else "music_guesses_b"
     history = guess_history(row, uid)
@@ -543,20 +553,36 @@ async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
         if not current(ctx, row):
             return "stale", stage
         cur = await db.db.execute(
-            f"UPDATE battle_games SET answer_a=?,answer_b=0,{col}={col}+1,{history_col}=?,updated_at=? "
+            f"UPDATE battle_games SET answer_a=?,answer_b=?,{col}={col}+1,{history_col}=?,updated_at=? "
             f"WHERE id=? AND status='active' AND question_index=? AND answer_a=? AND {col}<?",
-            (next_stage, json.dumps(history, ensure_ascii=False), int(time.time()), gid, rnd, stage, MAX_WRONG),
+            (next_stage, next_votes, json.dumps(history, ensure_ascii=False), int(time.time()), gid, rnd, stage, MAX_WRONG),
         )
         await db.db.commit()
         fresh = await db.get_battle(gid) if cur.rowcount else None
     if fresh is None:
         return "stale", stage
-    partner = next(other for other in pair(fresh) if other != uid)
-    if last or (wrong_count(fresh, uid) >= MAX_WRONG and wrong_count(fresh, partner) >= MAX_WRONG):
+    if ((last and (next_votes == 3 or wrong_count(fresh, partner) >= MAX_WRONG))
+            or (wrong_count(fresh, uid) >= MAX_WRONG and wrong_count(fresh, partner) >= MAX_WRONG)):
         await resolve(ctx, fresh, None)
         return "resolved", next_stage
     if wrong_count(fresh, uid) >= MAX_WRONG:
         await notify_exhausted(ctx, fresh, uid, partner)
+    if last:
+        # Keep the round active so the other player can still guess.
+        keyboard = markup([("Подтвердить пропуск", f"game:music:skip:{gid}:{rnd}:{stage}")])
+        player = player_button(ctx, fresh)
+        if player:
+            keyboard.inline_keyboard.insert(0, [player])
+        try:
+            if current(ctx, fresh):
+                await ctx.bot.send_message(
+                    partner, "🎵 <b>Собеседник хочет пропустить трек.</b>\n\n"
+                             "Можешь продолжить угадывать или подтвердить пропуск.",
+                    parse_mode="HTML", reply_markup=keyboard,
+                )
+        except Exception:
+            log.warning("Music skip request delivery failed", exc_info=True)
+        return "waiting", stage
     await send_clip(ctx, fresh, advanced=True)
     return "advanced", next_stage
 
@@ -574,6 +600,9 @@ def public_state(ctx, row, uid):
     exhausted = wrong_count(row, uid) >= MAX_WRONG
     revealed = status in ("round_done", "finished") or (active and exhausted)
     winner = int(row["music_winner_id"] or 0)
+    last_clip = stage + 1 >= len(track["clips"])
+    bit = 1 if uid == a else 2
+    votes = int(row["answer_b"] or 0) if active and last_clip else 0
     return {
         "game": int(row["id"]), "round": rnd, "rounds": ROUNDS, "stage": stage,
         "status": status, "connected": current(ctx, row),
@@ -582,8 +611,8 @@ def public_state(ctx, row, uid):
         "partner_attempts": MAX_WRONG - wrong_count(row, other),
         "score": int(row["reward_total_a"] if uid == a else row["reward_total_b"]),
         "partner_score": int(row["reward_total_b"] if uid == a else row["reward_total_a"]),
-        "requested": False, "partner_requested": False,
-        "last_clip": stage + 1 >= len(track["clips"]),
+        "requested": bool(votes & bit), "partner_requested": bool(votes & (3 ^ bit)),
+        "last_clip": last_clip,
         "can_guess": active and not exhausted,
         "can_advance": active and not exhausted,
         "can_next_round": status == "round_done" and current(ctx, row) and rnd + 1 < ROUNDS,
@@ -708,7 +737,7 @@ async def callback(event, ctx):
                            (int(time.time()), gid, rnd))
         elif action == "skip":
             result, _ = await vote_next(ctx, uid, gid, rnd, stage)
-            await ctx.ack({"advanced": "Следующий отрывок · −1 попытка", "resolved": "Песня пропущена"}.get(result, "Кнопка уже неактуальна"))
+            await ctx.ack({"advanced": "Следующий отрывок · −1 попытка", "resolved": "Песня пропущена", "waiting": "Ждём подтверждения собеседника"}.get(result, "Кнопка уже неактуальна"))
             return
         else:
             await ctx.ack("Кнопка уже неактуальна")

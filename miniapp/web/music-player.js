@@ -101,12 +101,14 @@ function render(s){
   const finished=s.status==='finished';
   $('answerPanel').hidden=!s.can_guess;$('controls').hidden=!(s.connected&&(active||s.can_next_round));
   $('nextClip').hidden=!s.can_advance;$('nextTrack').hidden=!s.can_next_round;
-  $('nextClip').textContent=s.last_clip?'Пропустить трек':'Пропустить';
-  $('nextClip').disabled=busy||!s.can_advance;
+  $('nextClip').textContent=s.last_clip?(s.requested?'Ожидание…':s.partner_requested?'Подтвердить':'Пропустить трек'):'Пропустить';
+  $('nextClip').disabled=busy||!s.can_advance||s.requested;
   $('nextTrack').disabled=busy;$('answer').disabled=busy;syncAnswerButton();
   let n='';
   if(s.status==='cancelled')n='Игра завершена.';
   else if(!s.connected&&!finished)n='Собеседник вышел из диалога.';
+  else if(active&&s.partner_requested)n='Собеседник хочет пропустить трек. Можешь угадывать дальше или подтвердить.';
+  else if(active&&s.requested)n='Ждём подтверждения собеседника. Раунд продолжается.';
   else if(active&&s.partner_attempts===0&&s.attempts>0)n='Собеседник не угадал. Вы ещё в игре!';
   else if(active&&s.attempts===0)n='Попытки закончились. Собеседник ещё угадывает.';
   else if(finished)n=s.score===s.partner_score?'Игра завершена — ничья!':s.score>s.partner_score?'Игра завершена — вы победили!':'Игра завершена — собеседник победил.';

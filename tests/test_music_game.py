@@ -182,6 +182,52 @@ class MusicDatabase(unittest.IsolatedAsyncioTestCase):
                 await db.close()
 
 
+    async def test_final_clip_skip_requires_both_players(self):
+        class Bot:
+            def __init__(self):
+                self.messages = []
+            async def send_message(self, uid, body, **kwargs):
+                self.messages.append((uid, body, kwargs))
+        class Pair:
+            def partner(self, uid):
+                return {991001: 991002, 991002: 991001}.get(uid)
+        with tempfile.TemporaryDirectory() as tmp:
+            db = await Database(Path(tmp) / "music.db").start()
+            try:
+                for uid in (991001, 991002):
+                    await db.ensure_user(uid, f"test{uid}", "Test")
+                track = {"title": "ASPHALT 8", "artist": "MACAN", "clips": ["file_id:dummy"] * 6}
+                now = int(time.time())
+                for resolve_by_guess in (False, True):
+                    cur = await db.db.execute(
+                        "INSERT INTO battle_games(user_a,user_b,inviter_id,game_type,status,question_ids,answer_a,answer_b,created_at,updated_at) VALUES (?,?,?,'music','active',?,5,0,?,?)",
+                        (991001, 991002, 991001, json.dumps([track] * 5), now, now))
+                    gid = cur.lastrowid
+                    await db.db.commit()
+                    ctx = SimpleNamespace(db=db, mm=Pair(), bot=Bot(), user_id=991002,
+                                          cfg=SimpleNamespace(miniapp_enabled=True, miniapp_url="https://example.com"))
+                    async with lock(991001, 991002):
+                        self.assertEqual(await vote_next(ctx, 991001, gid, 0, 5), ("waiting", 5))
+                        self.assertEqual(await vote_next(ctx, 991001, gid, 0, 5), ("waiting", 5))
+                        row = await db.get_battle(gid)
+                        self.assertEqual(row["status"], "active")
+                        self.assertEqual(row["music_wrong_a"], 1)
+                        self.assertEqual(row["music_wrong_b"], 0)
+                        self.assertTrue(public_state(ctx, row, 991001)["requested"])
+                        self.assertTrue(public_state(ctx, row, 991002)["partner_requested"])
+                        self.assertIsNone(public_state(ctx, row, 991002)["reveal"])
+                        if not resolve_by_guess:
+                            self.assertEqual(await vote_next(ctx, 991002, gid, 0, 5), ("resolved", 5))
+                    if resolve_by_guess:
+                        self.assertTrue(await guess(ctx, 991001, "ASPHALT 8"))
+                    row = await db.get_battle(gid)
+                    self.assertEqual(row["status"], "round_done")
+                    self.assertEqual(row["music_winner_id"], 991002 if resolve_by_guess else 0)
+                    self.assertEqual(row["music_wrong_b"], 0 if resolve_by_guess else 1)
+                    await db.cancel_battle(gid)
+            finally:
+                await db.close()
+
     async def test_five_wrong_attempts_each(self):
         class Bot:
             def __init__(self):
