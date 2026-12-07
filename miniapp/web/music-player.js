@@ -81,7 +81,7 @@ function renderGuesses(s){
   const wrong=Math.max(0,5-s.attempts),history=s.guesses||[],revealed=s.reveal,correct=s.outcome==='win';
   guessRows.forEach((el,i)=>{
     let kind='',text='',icon='';
-    if(i<5&&i<wrong){kind='wrong';text=history[i]||'Неверный ответ';icon='<path d="m7 7 10 10M17 7 7 17"/>';}
+    if(i<5&&i<wrong){kind='wrong';text=history[i]||'Неверный ответ';icon=text==='Пропуск'?'<path d="m6 5 10 7-10 7zM19 5v14"/>':'<path d="m7 7 10 10M17 7 7 17"/>';}
     else if(i<5&&i===wrong&&correct&&revealed){kind='correct';text=revealed.artist+' — '+revealed.title;icon='<path d="m5 12 4 4L19 6"/>';}
     else if(i<5&&i===wrong&&s.can_guess){kind='current';}
     else if(i===5){kind=revealed?'revealed':'result-empty';text=revealed?(correct?'Угадано!':revealed.artist+' — '+revealed.title):'';icon=revealed?'<path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3M21 16a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3"/>':'';}

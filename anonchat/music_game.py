@@ -31,7 +31,7 @@ MAX_WRONG = 5
 ANSWER_RULES = (
     "🎧 <b>Угадай песню</b>\n\n"
     "Слушай и отвечай в Mini App. В чате — просто общайся.\n\n"
-    "🎮 5 раундов · 5 попыток на раунд\n"
+    "🎮 5 раундов · 5 попыток на раунд\nПропуск — минус 1 попытка.\n"
     "⚡ Кто первым угадает — победил!\n\n"
     "<i>Например: MACAN — ASPHALT 8 или просто Асфальт 8.</i>"
 )
@@ -495,22 +495,27 @@ async def guess(ctx, partner: int, text: str, *, expected_game=None, expected_ro
         if wrong_count(fresh, partner) >= MAX_WRONG:
             await resolve(ctx, fresh, None)
             return True
-        live_chat.private(uid, f"❌ Вы не угадали: {track['artist']} — {track['title']}. Собеседник ещё в игре.")
-        live_chat.private(partner, "Собеседник не угадал. Вы ещё в игре!")
-        await ctx.bot.send_message(
-            uid, "<b>❌ Попытки закончились</b>\n\n"
-                 f"🎧 <b>{html.escape(track['artist'])} — {html.escape(track['title'])}</b>\n\n"
-                 "<i>Собеседник ещё в игре.</i>" + track_credit(track),
-            parse_mode="HTML", reply_markup=result_buttons(ctx, fresh, waiting=True),
-            link_preview_options=LinkPreviewOptions(is_disabled=True),
-        )
-        if current(ctx, fresh):
-            await ctx.bot.send_message(
-                partner, "<b>🎵 Собеседник не угадал. Вы ещё в игре!</b>\n\n"
-                         f"Попыток: <b>{MAX_WRONG - wrong_count(fresh, partner)}/{MAX_WRONG}</b>",
-                parse_mode="HTML",
-            )
+        await notify_exhausted(ctx, fresh, uid, partner)
     return True
+
+
+async def notify_exhausted(ctx, fresh, uid, partner):
+    track = track_for(fresh)
+    live_chat.private(uid, f"❌ Вы не угадали: {track['artist']} — {track['title']}. Собеседник ещё в игре.")
+    live_chat.private(partner, "Собеседник не угадал. Вы ещё в игре!")
+    await ctx.bot.send_message(
+        uid, "<b>❌ Попытки закончились</b>\n\n"
+             f"🎧 <b>{html.escape(track['artist'])} — {html.escape(track['title'])}</b>\n\n"
+             "<i>Собеседник ещё в игре.</i>" + track_credit(track),
+        parse_mode="HTML", reply_markup=result_buttons(ctx, fresh, waiting=True),
+        link_preview_options=LinkPreviewOptions(is_disabled=True),
+    )
+    if current(ctx, fresh):
+        await ctx.bot.send_message(
+            partner, "<b>🎵 Собеседник не угадал. Вы ещё в игре!</b>\n\n"
+                     f"Попыток: <b>{MAX_WRONG - wrong_count(fresh, partner)}/{MAX_WRONG}</b>",
+            parse_mode="HTML",
+        )
 
 
 async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
@@ -527,22 +532,34 @@ async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
         if from_player and row["answer_a"] == stage + 1:
             return "advanced", stage + 1
         return "stale", stage
-    if stage + 1 >= len(track_for(row)["clips"]):
-        await resolve(ctx, row, None)
-        return "resolved", stage
+    last = stage + 1 >= len(track_for(row)["clips"])
+    next_stage = stage if last else stage + 1
+    col = "music_wrong_a" if uid == int(row["user_a"]) else "music_wrong_b"
+    history_col = "music_guesses_a" if uid == int(row["user_a"]) else "music_guesses_b"
+    history = guess_history(row, uid)
+    history += ["Неверный ответ"] * max(0, wrong_count(row, uid) - len(history))
+    history.append("Пропуск")
     async with db._number_reward_lock:
         if not current(ctx, row):
             return "stale", stage
         cur = await db.db.execute(
-            "UPDATE battle_games SET answer_a=answer_a+1,answer_b=0,updated_at=? WHERE id=? AND status='active' AND question_index=? AND answer_a=?",
-            (int(time.time()), gid, rnd, stage),
+            f"UPDATE battle_games SET answer_a=?,answer_b=0,{col}={col}+1,{history_col}=?,updated_at=? "
+            f"WHERE id=? AND status='active' AND question_index=? AND answer_a=? AND {col}<?",
+            (next_stage, json.dumps(history, ensure_ascii=False), int(time.time()), gid, rnd, stage, MAX_WRONG),
         )
         await db.db.commit()
         fresh = await db.get_battle(gid) if cur.rowcount else None
     if fresh is None:
         return "stale", stage
+    partner = next(other for other in pair(fresh) if other != uid)
+    if last or (wrong_count(fresh, uid) >= MAX_WRONG and wrong_count(fresh, partner) >= MAX_WRONG):
+        await resolve(ctx, fresh, None)
+        return "resolved", next_stage
+    if wrong_count(fresh, uid) >= MAX_WRONG:
+        await notify_exhausted(ctx, fresh, uid, partner)
     await send_clip(ctx, fresh, advanced=True)
-    return "advanced", stage + 1
+    return "advanced", next_stage
+
 
 
 def public_state(ctx, row, uid):
@@ -691,7 +708,7 @@ async def callback(event, ctx):
                            (int(time.time()), gid, rnd))
         elif action == "skip":
             result, _ = await vote_next(ctx, uid, gid, rnd, stage)
-            await ctx.ack({"advanced": "Следующий отрывок", "resolved": "Песня пропущена"}.get(result, "Кнопка уже неактуальна"))
+            await ctx.ack({"advanced": "Следующий отрывок · −1 попытка", "resolved": "Песня пропущена"}.get(result, "Кнопка уже неактуальна"))
             return
         else:
             await ctx.ack("Кнопка уже неактуальна")

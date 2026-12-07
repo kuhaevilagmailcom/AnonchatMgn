@@ -148,6 +148,10 @@ class MusicDatabase(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(await vote_next(ctx, 991001, gid, 0, 0), ("advanced", 1))
                     self.assertEqual(await vote_next(ctx, 991001, gid, 0, 0), ("stale", 0))
                     self.assertEqual(len(ctx.bot.messages), 2)
+                    first = await db.get_battle(gid)
+                    self.assertEqual(first["music_wrong_a"], 1)
+                    self.assertEqual(first["music_wrong_b"], 0)
+                    self.assertEqual(json.loads(first["music_guesses_a"]), ["Пропуск"])
                     self.assertEqual({m[0] for m in ctx.bot.messages}, {991001, 991002})
                     self.assertTrue(all("3 сек." in m[1] for m in ctx.bot.messages))
                     self.assertEqual(await vote_next(ctx, 991002, gid, 0, 0, from_player=True), ("advanced", 1))
@@ -158,6 +162,22 @@ class MusicDatabase(unittest.IsolatedAsyncioTestCase):
                 row = await db.get_battle(gid)
                 self.assertEqual(row["answer_a"], 2)
                 self.assertEqual(row["answer_b"], 0)
+                self.assertEqual(row["music_wrong_a"], 1)
+                self.assertEqual(row["music_wrong_b"], 1)
+                self.assertEqual(json.loads(row["music_guesses_b"]), ["Пропуск"])
+                # A fifth spent attempt eliminates only the player who skipped.
+                await db.db.execute("UPDATE battle_games SET music_wrong_a=4 WHERE id=?", (gid,))
+                await db.db.commit()
+                async with lock(991001, 991002):
+                    self.assertEqual(await vote_next(ctx, 991001, gid, 0, 2), ("advanced", 3))
+                    fresh = await db.get_battle(gid)
+                    self.assertEqual(fresh["music_wrong_a"], 5)
+                    self.assertEqual(fresh["music_wrong_b"], 1)
+                    self.assertEqual(fresh["status"], "active")
+                    self.assertFalse(public_state(ctx, fresh, 991001)["can_guess"])
+                    self.assertTrue(public_state(ctx, fresh, 991002)["can_guess"])
+                    self.assertIsNone(public_state(ctx, fresh, 991002)["reveal"])
+                    self.assertEqual(await vote_next(ctx, 991001, gid, 0, 3), ("stale", 3))
             finally:
                 await db.close()
 
