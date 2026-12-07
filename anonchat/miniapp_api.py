@@ -1050,6 +1050,74 @@ class MiniAppServer:
         await self.bot.download_file(tg_file.file_path, destination=target)
         return target.getvalue()
 
+    async def _music_row(self, uid, gid):
+        from . import music_game as MG
+        row = await self.db.get_battle(gid)
+        if row is None or row["game_type"] != "music" or uid not in MG.pair(row):
+            raise _json_error(404, "Игра не найдена")
+        return row
+
+    async def music_state(self, request: web.Request) -> web.Response:
+        from . import music_game as MG
+        uid, _ = self._telegram_user(request)
+        if await self.db.is_restricted(uid):
+            raise _json_error(403, "Игра недоступна")
+        try:
+            gid = int(request.query["g"])
+        except (KeyError, ValueError):
+            raise _json_error(400, "Неверная игра")
+        row = await self._music_row(uid, gid)
+        return web.json_response(MG.public_state(self, row, uid), headers={"Cache-Control": "no-store"})
+
+    async def music_action(self, request: web.Request) -> web.Response:
+        from . import music_game as MG
+        from types import SimpleNamespace
+        uid, _ = self._telegram_user(request)
+        if await self.db.is_restricted(uid):
+            raise _json_error(403, "Игра недоступна")
+        try:
+            data = await request.json()
+            gid, rnd, stage = (int(data[k]) for k in ("g", "r", "s"))
+            action = data["action"]
+        except (KeyError, ValueError, TypeError):
+            raise _json_error(400, "Неверный запрос")
+        row = await self._music_row(uid, gid)
+        partner = self.mm.partner(uid)
+        if partner is None or not MG.current(self, row):
+            raise _json_error(409, "Диалог завершён")
+        if rnd != row["question_index"]:
+            raise _json_error(409, "Раунд уже изменился")
+        messages = []
+        async def ack(message="", **kwargs):
+            if message:
+                messages.append(message)
+        async def reply(message, keyboard=None):
+            await self.bot.send_message(uid, message, reply_markup=keyboard)
+        ctx = SimpleNamespace(user_id=uid, db=self.db, mm=self.mm, bot=self.bot,
+                              cfg=self.cfg, ack=ack, reply=reply)
+        if action == "guess":
+            answer = data.get("answer", "")
+            if not isinstance(answer, str) or not answer.strip() or len(answer) > 200:
+                raise _json_error(400, "Введите название песни")
+            before = MG.wrong_count(row, uid)
+            if not await MG.guess(ctx, partner, answer, expected_game=gid, expected_round=rnd):
+                raise _json_error(409, "Раунд завершён")
+            fresh = await self._music_row(uid, gid)
+            if fresh["question_index"] == rnd:
+                if MG.wrong_count(fresh, uid) > before:
+                    messages.append("Неверно")
+                elif fresh["music_winner_id"] == uid:
+                    messages.append("Правильно!")
+        elif action in ("skip", "next", "stop"):
+            callback = f"game:music:{action}:{gid}:{rnd}:{stage}"
+            await MG.callback(SimpleNamespace(data=callback), ctx)
+        else:
+            raise _json_error(400, "Неизвестное действие")
+        fresh = await self._music_row(uid, gid)
+        return web.json_response({"state": MG.public_state(self, fresh, uid),
+                                  "message": messages[-1] if messages else ""},
+                                 headers={"Cache-Control": "no-store"})
+
     async def music_next(self, request: web.Request) -> web.Response:
         from . import music_game as MG
         uid, _ = self._telegram_user(request)
@@ -2843,6 +2911,8 @@ class MiniAppServer:
         app.router.add_get("/api/miniapp/health", self.health)
         app.router.add_get("/api/miniapp/music/clip", self.music_clip)
         app.router.add_post("/api/miniapp/music/next", self.music_next)
+        app.router.add_get("/api/miniapp/music/state", self.music_state)
+        app.router.add_post("/api/miniapp/music/action", self.music_action)
         app.router.add_get("/api/miniapp/ws", self.websocket)
         app.router.add_get("/api/miniapp/me", self.me)
         from .wrapped import install_wrapped_routes

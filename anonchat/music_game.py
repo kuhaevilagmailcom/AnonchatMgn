@@ -210,7 +210,7 @@ def player_button(ctx, row, *, accept=False):
     gid, rnd, stage = int(row["id"]), int(row["question_index"]), int(row["answer_a"] or 0)
     suffix = "&next=1" if accept else ""
     return InlineKeyboardButton(
-        text="Слушать следующий отрывок" if accept else "Слушать отрывок",
+        text="Слушать следующий отрывок" if accept else "Открыть игру",
         web_app=WebAppInfo(url=f"{base_url}/music-player.html?g={gid}&r={rnd}&s={stage}{suffix}"),
     )
 
@@ -238,7 +238,7 @@ async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
                 if not current(ctx, row):
                     raise RuntimeError("Pair ended")
                 prefix = "Следующий отрывок готов!\n\n" if advanced else ""
-                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nНапиши исполнителя и название песни или просто название.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
+                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nОтвет можно написать в Mini App или здесь.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
             return
         for uid in pair(row):
             if wrong_count(row, uid) >= MAX_WRONG:
@@ -318,6 +318,10 @@ async def resolve(ctx, row, winner: int | None):
                 reason=f"Угадай песню · раунд {rnd+1}",
                 reference_id=f"{gid}:{rnd}", commit=False,
             )
+        await db.db.execute(
+            "UPDATE battle_games SET music_winner_id=?,music_round_reward=? WHERE id=?",
+            (winner or 0, reward, gid),
+        )
         await db.db.commit()
         new = await db.get_battle(gid)
     if new is None:
@@ -357,11 +361,14 @@ async def resolve(ctx, row, winner: int | None):
             await db.record_game_engagement(uid, "music", matches=sa if uid == a else sb, total=ROUNDS)
 
 
-async def guess(ctx, partner: int, text: str) -> bool:
+async def guess(ctx, partner: int, text: str, *, expected_game=None, expected_round=None) -> bool:
     row = await ctx.db.game_for_pair(ctx.user_id, partner)
     if row is None or row["game_type"] != "music" or row["status"] != "active":
         return False
     if not text.strip():
+        return False
+    if expected_game is not None and (int(row["id"]) != expected_game or
+            int(row["question_index"]) != expected_round):
         return False
     uid, db = ctx.user_id, ctx.db
     async with lock(uid, partner):
@@ -430,7 +437,9 @@ async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
     if wrong_count(row, partner) >= MAX_WRONG:
         previous |= (2 if bit == 1 else 1)
     if previous & bit and previous != 3:
-        return "waiting", stage
+        if wrong_count(row, partner) < MAX_WRONG:
+            return "waiting", stage
+        previous = 3
     # The consent link is only valid for the second participant.
     if from_player and (not previous or stage + 1 >= len(track_for(row)["clips"])):
         return "stale", stage
@@ -474,6 +483,39 @@ async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
         return "stale", stage
     await send_clip(ctx, fresh, advanced=True, exclude_uid=uid if from_player else None)
     return "advanced", stage + 1
+
+
+def public_state(ctx, row, uid):
+    """Only public information for this participant; never return hidden track metadata."""
+    a, b = pair(row)
+    other = b if uid == a else a
+    own_bit = 1 if uid == a else 2
+    stage = int(row["answer_a"] or 0)
+    rnd = int(row["question_index"])
+    status = str(row["status"])
+    active = status == "active" and current(ctx, row)
+    track = track_for(row)
+    votes = int(row["answer_b"] or 0)
+    exhausted = wrong_count(row, uid) >= MAX_WRONG
+    revealed = status in ("round_done", "finished") or (active and exhausted)
+    winner = int(row["music_winner_id"] or 0)
+    return {
+        "game": int(row["id"]), "round": rnd, "rounds": ROUNDS, "stage": stage,
+        "status": status, "connected": current(ctx, row),
+        "attempts": MAX_WRONG - wrong_count(row, uid),
+        "partner_attempts": MAX_WRONG - wrong_count(row, other),
+        "score": int(row["reward_total_a"] if uid == a else row["reward_total_b"]),
+        "partner_score": int(row["reward_total_b"] if uid == a else row["reward_total_a"]),
+        "requested": bool(votes & own_bit), "partner_requested": bool(votes & (3 ^ own_bit)),
+        "last_clip": stage + 1 >= len(track["clips"]),
+        "can_guess": active and not exhausted,
+        "can_advance": active and not exhausted,
+        "can_next_round": status == "round_done" and current(ctx, row) and rnd + 1 < ROUNDS,
+        "reveal": {"artist": track["artist"], "title": track["title"],
+                   "stage": len(track["clips"]) - 1} if revealed else None,
+        "outcome": ("win" if winner == uid else "loss" if winner else "none") if status in ("round_done", "finished") else None,
+        "reward": int(row["music_round_reward"]) if winner == uid and revealed else 0,
+    }
 
 
 async def callback(event, ctx):
@@ -580,10 +622,10 @@ async def callback(event, ctx):
             await notify(ctx, row, "🎵 Игра завершена.", K.chat_keyboard())
             return
         if action == "yes" and status == "invited" and uid != row["inviter_id"]:
-            sql, params = ("UPDATE battle_games SET status='active',answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,updated_at=? WHERE id=? AND status='invited'",
+            sql, params = ("UPDATE battle_games SET status='active',answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,music_winner_id=0,music_round_reward=0,updated_at=? WHERE id=? AND status='invited'",
                            (int(time.time()), gid))
         elif action == "next" and status == "round_done" and rnd == row["question_index"]:
-            sql, params = ("UPDATE battle_games SET status='active',question_index=question_index+1,answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,updated_at=? WHERE id=? AND status='round_done' AND question_index=?",
+            sql, params = ("UPDATE battle_games SET status='active',question_index=question_index+1,answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,music_winner_id=0,music_round_reward=0,updated_at=? WHERE id=? AND status='round_done' AND question_index=?",
                            (int(time.time()), gid, rnd))
         elif action == "skip":
             result, _ = await vote_next(ctx, uid, gid, rnd, stage)
