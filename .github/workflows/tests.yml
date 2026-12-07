@@ -83,6 +83,7 @@ jobs:
         with:
           node-version: "22"
       - run: |
+          node --check miniapp/web/music-player.js
           node --check miniapp/web/app.js
           node --check miniapp/web/wrapped.js
           node --check miniapp/web/admin.js

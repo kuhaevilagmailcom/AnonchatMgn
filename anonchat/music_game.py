@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from . import dice_duels as DD, word_game as WG, keyboards as K
 from .music_requested import requested_keys, is_requested, requested_tracks
 from functools import lru_cache
+from .pack import ICONS
 
 log = logging.getLogger(__name__)
 DURATIONS = (1, 3, 5, 10, 15, 30)
@@ -213,9 +214,17 @@ def suggest_tracks(query: str, limit: int = 8):
 
 
 def markup(*rows):
+    def button(label, data):
+        icon, style = "next", "primary"
+        if data.startswith("game:music:stop:") or data.startswith("game:music:no:"):
+            icon, style = "delete", "danger"
+        elif data.startswith("game:music:yes:"):
+            icon, style = "check", "success"
+        return InlineKeyboardButton(text=label.lstrip("⏩🚪🎵🎧 ").strip(),
+                                    callback_data=data, icon_custom_emoji_id=ICONS[icon],
+                                    style=style)
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=label, callback_data=data) for label, data in row]
-        for row in rows
+        [button(label, data) for label, data in row] for row in rows
     ])
 
 
@@ -248,6 +257,7 @@ def player_button(ctx, row, *, accept=False):
     suffix = "&next=1" if accept else ""
     return InlineKeyboardButton(
         text="Слушать следующий отрывок" if accept else "Открыть игру",
+        icon_custom_emoji_id=ICONS["next"], style="primary",
         web_app=WebAppInfo(url=f"{base_url}/music-player.html?g={gid}&r={rnd}&s={stage}{suffix}"),
     )
 
@@ -315,13 +325,13 @@ def result_buttons(ctx, row, *, waiting=False):
     cfg = getattr(ctx, "cfg", None)
     base = str(getattr(cfg, "miniapp_url", "") or "").rstrip("/")
     if getattr(cfg, "miniapp_enabled", False) and urlsplit(base).scheme == "https":
-        buttons.append([InlineKeyboardButton(text="🎧 Послушать песню", web_app=WebAppInfo(
+        buttons.append([InlineKeyboardButton(text="Послушать песню", icon_custom_emoji_id=ICONS["next"], style="primary", web_app=WebAppInfo(
             url=f"{base}/music-player.html?g={gid}&r={rnd}&s={len(track_for(row)['clips'])-1}&replay=1"
         ))])
     if not waiting and rnd + 1 < ROUNDS:
-        buttons.append([InlineKeyboardButton(text="Дальше", callback_data=f"game:music:next:{gid}:{rnd}")])
+        buttons.append([InlineKeyboardButton(text="Дальше", callback_data=f"game:music:next:{gid}:{rnd}", icon_custom_emoji_id=ICONS["next"], style="primary")])
     if rnd + 1 < ROUNDS or waiting:
-        buttons.append([InlineKeyboardButton(text="Завершить игру", callback_data=f"game:music:stop:{gid}")])
+        buttons.append([InlineKeyboardButton(text="Завершить игру", callback_data=f"game:music:stop:{gid}", icon_custom_emoji_id=ICONS["delete"], style="danger")])
     elif not waiting:
         buttons.extend(K.chat_keyboard().inline_keyboard)
     return InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else K.chat_keyboard()
