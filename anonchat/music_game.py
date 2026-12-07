@@ -17,6 +17,7 @@ from pathlib import Path
 from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
 
 from . import dice_duels as DD, word_game as WG, keyboards as K
+from .music_requested import requested_keys, is_requested
 
 log = logging.getLogger(__name__)
 DURATIONS = (1, 3, 5, 10, 15, 30)
@@ -48,6 +49,7 @@ def load_catalog() -> list[dict]:
     if not isinstance(raw, list):
         return []
     out, seen = [], set()
+    wanted = requested_keys()
     for entry in raw:
         if not isinstance(entry, dict):
             continue
@@ -55,6 +57,8 @@ def load_catalog() -> list[dict]:
         if not isinstance(title, str) or not isinstance(artist, str):
             continue
         if not title.strip() or not artist.strip() or len(title) > 200 or len(artist) > 200:
+            continue
+        if not is_requested(entry, wanted):
             continue
         if entry.get("permission_confirmed") is not True:
             continue
@@ -316,10 +320,6 @@ async def callback(event, ctx):
             if len(catalog) < ROUNDS:
                 await ctx.ack("Музыкальная база ещё не подключена", alert=True)
                 return
-            # Prefer the refreshed provider catalog over the small legacy starter pool.
-            online = [track for track in catalog if track.get("provider")]
-            if len(online) >= ROUNDS:
-                catalog = online
             groups = {}
             for track in catalog:
                 groups.setdefault(normalize(track["artist"]), []).append(track)

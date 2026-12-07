@@ -14,7 +14,7 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from scripts.build_music_catalog import build
-from scripts.seed_music_catalog import seed
+from anonchat.music_requested import requested_tracks, track_key, key
 
 log = logging.getLogger("music-sync")
 DEST = Path("data/music").resolve()
@@ -120,7 +120,8 @@ def sync(query="", limit=150):
         log.info("Custom MUSIC_CATALOG: skipping auto-refresh")
         return 0
     if not (os.getenv("MUSIC_PROVIDER_URL") or os.getenv("MUSIC_JAMENDO_CLIENT_ID")):
-        return seed()
+        log.warning("No authorized provider configured; requested list is metadata only")
+        return 0
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         log.error("FFmpeg/ffprobe missing")
         return 0
@@ -129,11 +130,51 @@ def sync(query="", limit=150):
     seen = {str(r.get("provider_id")) for r in records if r.get("provider_id")
             and all((DEST / clip).is_file() for clip in r.get("clips", []))}
     count = 0
-    try:
-        candidates = list(provider_tracks(query, limit))
-    except Exception:
-        log.exception("Provider unavailable; keeping existing catalog")
+    wanted = requested_tracks()
+    if query:
+        needle = key(query)
+        wanted = [t for t in wanted if needle in key(t["artist"] + " " + t["title"])]
+    if not wanted:
+        log.info("No requested tracks match query")
         return 0
+    wanted_keys = {track_key(t) for t in wanted}
+    ready_keys = {track_key(r) for r in records
+                  if isinstance(r, dict) and r.get("permission_confirmed") is True
+                  and isinstance(r.get("artist"), str) and isinstance(r.get("title"), str)
+                  and isinstance(r.get("clips"), list) and len(r["clips"]) in (6, 7)
+                  and all(isinstance(clip, str) and ((clip.startswith("file_id:") and len(clip) > 8)
+                          or (DEST / clip).is_file()) for clip in r["clips"])}
+    cursor_path = DEST / "requested_cursor.txt"
+    try:
+        start = int(cursor_path.read_text()) % len(wanted) if not query else 0
+    except (OSError, ValueError):
+        start = 0
+    ordered = wanted[start:] + wanted[:start]
+    candidates = []
+    attempted = 0
+    scanned = 0
+    for target in ordered:
+        scanned += 1
+        if track_key(target) in ready_keys:
+            continue
+        if attempted >= limit:
+            scanned -= 1
+            break
+        attempted += 1
+        try:
+            for candidate in provider_tracks(target["artist"] + " " + target["title"], 20):
+                if allowed(candidate) and track_key(candidate) == track_key(target):
+                    candidates.append({**candidate, "artist": target["artist"],
+                                       "title": target["title"]})
+                    break
+        except Exception:
+            log.exception("Provider search failed for %s", target["title"])
+            break
+        time.sleep(.3)
+    if not query:
+        cursor_path.write_text(str((start + scanned) % len(wanted)), encoding="utf-8")
+    log.info("Requested playlist: %d/%d ready; %d searches, %d matches",
+             len(ready_keys & wanted_keys), len(wanted_keys), attempted, len(candidates))
     with tempfile.TemporaryDirectory(prefix="music-sync-") as tmp:
         work = Path(tmp)
         for i, track in enumerate(candidates):
@@ -173,8 +214,8 @@ if __name__ == "__main__":
     parser.add_argument("--query", default="")
     parser.add_argument("--watch", action="store_true")
     args = parser.parse_args()
-    limit = max(5, min(200, int(os.getenv("MUSIC_SYNC_LIMIT", "150"))))
-    interval = max(900, int(os.getenv("MUSIC_SYNC_INTERVAL", "21600")))
+    limit = max(5, min(200, int(os.getenv("MUSIC_SYNC_LIMIT", "25"))))
+    interval = max(900, int(os.getenv("MUSIC_SYNC_INTERVAL", "900")))
     while True:
         try:
             sync(args.query, limit)
