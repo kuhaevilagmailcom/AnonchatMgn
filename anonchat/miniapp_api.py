@@ -1050,6 +1050,25 @@ class MiniAppServer:
         await self.bot.download_file(tg_file.file_path, destination=target)
         return target.getvalue()
 
+    async def music_next(self, request: web.Request) -> web.Response:
+        from . import music_game as MG
+        uid, _ = self._telegram_user(request)
+        if await self.db.is_restricted(uid):
+            raise _json_error(403, "Игра недоступна")
+        try:
+            data = await request.json()
+            gid, rnd, stage = (int(data[k]) for k in ("g", "r", "s"))
+        except (KeyError, ValueError, TypeError):
+            raise _json_error(400, "Неверный раунд")
+        partner = self.mm.partner(uid)
+        if partner is None:
+            raise _json_error(409, "Диалог завершён")
+        async with MG.lock(uid, partner):
+            state, next_stage = await MG.vote_next(self, uid, gid, rnd, stage, from_player=True)
+        if state != "advanced":
+            raise _json_error(409, "Запрос больше не актуален")
+        return web.json_response({"stage": next_stage})
+
     async def music_clip(self, request: web.Request) -> web.Response:
         from . import music_game as MG
         uid, _ = self._telegram_user(request)
@@ -2811,6 +2830,7 @@ class MiniAppServer:
         app = web.Application(client_max_size=53 * 1024 * 1024, middlewares=[self.security_headers])
         app.router.add_get("/api/miniapp/health", self.health)
         app.router.add_get("/api/miniapp/music/clip", self.music_clip)
+        app.router.add_post("/api/miniapp/music/next", self.music_next)
         app.router.add_get("/api/miniapp/ws", self.websocket)
         app.router.add_get("/api/miniapp/me", self.me)
         from .wrapped import install_wrapped_routes

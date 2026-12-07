@@ -1,1 +1,23 @@
-*{box-sizing:border-box}body{margin:0;background:#141417;color:#fff;font:16px system-ui,sans-serif;min-height:100dvh;display:grid;place-items:center;padding:24px}main{width:min(100%,360px);text-align:center;display:grid;gap:14px}h1,p{margin:0}h1{font-size:30px;font-weight:850;letter-spacing:-.04em}.eyebrow,#round,#clock,#status{color:#aaaab5;font-size:14px}.art{width:128px;height:128px;display:grid;place-items:center;background:#282831;border-radius:28px;margin:12px auto;font-size:78px;color:#c5b4ff}button{border:0;border-radius:15px;padding:17px;font:700 17px system-ui;background:#c5b4ff;color:#15151a;cursor:pointer}button:disabled{opacity:.5}.secondary{background:#282831;color:#fff}progress{width:100%;height:8px;accent-color:#c5b4ff}button:focus-visible{outline:2px solid white;outline-offset:3px}
+/* Uses the main Mini App theme, fonts, button classes and motion curve. */
+.music-body{background:var(--bg);color:var(--text);min-height:100dvh}
+.music-shell{width:min(100%,430px);margin:0 auto;padding:0 22px calc(24px + env(safe-area-inset-bottom))}
+.music-header{min-height:62px;padding:calc(10px + env(safe-area-inset-top)) 0 8px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+.music-header .logo{width:126px}
+.music-content{padding-top:22px}
+.music-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:12px}
+.music-kicker{font-size:10px;font-weight:650;color:var(--muted);letter-spacing:.8px;margin:0 0 5px}
+.music-heading h1{font-size:25px;line-height:1.15;letter-spacing:-.6px;font-weight:760;margin:0}
+.music-round{font-size:12px;font-weight:700;color:var(--accent);white-space:nowrap;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
+.music-rounds{display:flex;gap:5px;margin:15px 0 22px}
+.music-rounds i{height:3px;flex:1;background:var(--line);border-radius:2px}.music-rounds i.done{background:var(--accent);opacity:.45}.music-rounds i.active{background:var(--accent)}
+.music-card{padding:16px;border:1px solid var(--line);background:var(--surface);border-radius:var(--radius)}
+.music-card-head{display:flex;align-items:center;gap:12px}.music-card-head>div{display:grid;gap:4px}.music-card-head strong{font-size:15px;font-weight:750}.music-card-head small{font-size:12px;color:var(--muted)}
+.music-mark{width:46px;height:46px;display:grid;place-items:center;background:var(--surface-2);border:1px solid var(--line);border-radius:12px;color:var(--accent)}.music-mark svg{width:23px;height:23px}
+.music-wave{display:flex;align-items:center;gap:3px;height:58px;margin:20px 0 7px;overflow:hidden}
+.music-wave i{display:block;flex:1;min-width:0;height:var(--h);border-radius:3px;background:var(--surface-3);transition:background .12s var(--ease)}.music-wave i.played{background:var(--accent)}
+.music-time{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;margin:0 0 17px}
+.music-play.primary{min-height:52px;font-size:15px;border-radius:12px;gap:9px;color:#fff}.music-play svg{width:20px;height:20px}.music-play:disabled{opacity:.42;cursor:default}
+.music-hint{margin:14px 0 20px;min-height:34px;text-align:center;color:var(--muted);font-size:12px;line-height:1.45}
+.music-close.action{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;margin:0}.music-close svg{width:17px;height:17px}.music-close:active{background:var(--surface-3)}
+@media(max-width:350px){.music-shell{padding-left:16px;padding-right:16px}.music-heading h1{font-size:22px}.music-wave{gap:2px}}
+@media(prefers-reduced-motion:reduce){.music-body *{animation:none!important;transition:none!important}}

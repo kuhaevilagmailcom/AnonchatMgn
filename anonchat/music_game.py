@@ -158,7 +158,19 @@ async def notify(ctx, row, text, buttons=None):
             log.warning("Music message delivery failed", exc_info=True)
 
 
-async def send_clip(ctx, row):
+def player_button(ctx, row, *, accept=False):
+    base_url = str(getattr(ctx.cfg, "miniapp_url", "") or "").rstrip("/")
+    if not getattr(ctx.cfg, "miniapp_enabled", False) or urlsplit(base_url).scheme != "https":
+        return None
+    gid, rnd, stage = int(row["id"]), int(row["question_index"]), int(row["answer_a"] or 0)
+    suffix = "&next=1" if accept else ""
+    return InlineKeyboardButton(
+        text="Слушать следующий отрывок" if accept else "Слушать отрывок",
+        web_app=WebAppInfo(url=f"{base_url}/music-player.html?g={gid}&r={rnd}&s={stage}{suffix}"),
+    )
+
+
+async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
     if not current(ctx, row):
         await ctx.db.cancel_battle(int(row["id"]))
         return
@@ -172,14 +184,16 @@ async def send_clip(ctx, row):
         [("🚪 Завершить игру", f"game:music:stop:{gid}")],
     )
     try:
-        base_url = str(getattr(ctx.cfg, "miniapp_url", "") or "").rstrip("/")
-        if getattr(ctx.cfg, "miniapp_enabled", False) and urlsplit(base_url).scheme == "https":
-            player = InlineKeyboardButton(text="🎧 Слушать отрывок", web_app=WebAppInfo(url=f"{base_url}/music-player.html?g={gid}&r={rnd}&s={stage}"))
+        player = player_button(ctx, row)
+        if player:
             keyboard = InlineKeyboardMarkup(inline_keyboard=[[player], *buttons.inline_keyboard])
             for uid in pair(row):
+                if uid == exclude_uid:
+                    continue
                 if not current(ctx, row):
                     raise RuntimeError("Pair ended")
-                await ctx.bot.send_message(uid, f"🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nНапиши название песни или исполнителя в диалоге.", reply_markup=keyboard)
+                prefix = "Следующий отрывок готов!\n\n" if advanced else ""
+                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nНапиши название песни или исполнителя в диалоге.", reply_markup=keyboard)
             return
         for uid in pair(row):
             if not current(ctx, row):
@@ -288,6 +302,69 @@ async def guess(ctx, partner: int, text: str) -> bool:
                 fresh["question_index"] == row["question_index"] and current(ctx, fresh)):
             await resolve(ctx, fresh, ctx.user_id)
     return True
+
+
+async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
+    """Call under the same pair lock as guesses. Return (state, new stage)."""
+    db = ctx.db
+    row = await db.get_battle(gid)
+    if (row is None or row["game_type"] != "music" or row["status"] != "active"
+            or uid not in pair(row) or not current(ctx, row)
+            or rnd != row["question_index"]):
+        return "stale", stage
+    if row["answer_a"] != stage:
+        if from_player and row["answer_a"] == stage + 1:
+            return "advanced", stage + 1
+        return "stale", stage
+    a, b = pair(row)
+    bit = 1 if uid == a else 2
+    partner = b if uid == a else a
+    previous = int(row["answer_b"] or 0)
+    if previous & bit:
+        return "waiting", stage
+    # The consent link is only valid for the second participant.
+    if from_player and (not previous or stage + 1 >= len(track_for(row)["clips"])):
+        return "stale", stage
+    votes = previous | bit
+    if votes != 3:
+        async with db._number_reward_lock:
+            if not current(ctx, row):
+                return "stale", stage
+            cur = await db.db.execute(
+                "UPDATE battle_games SET answer_b=?,updated_at=? WHERE id=? AND status='active' AND question_index=? AND answer_a=?",
+                (votes, int(time.time()), gid, rnd, stage),
+            )
+            await db.db.commit()
+        if not cur.rowcount:
+            return "stale", stage
+        last = stage + 1 >= len(track_for(row)["clips"])
+        button = None if last else player_button(ctx, row, accept=True)
+        keyboard = (InlineKeyboardMarkup(inline_keyboard=[[button]]) if button else
+                    markup([("Пропустить песню" if last else "Следующий отрывок", f"game:music:skip:{gid}:{rnd}:{stage}")]))
+        message = ("🎵 Собеседник хочет пропустить песню." if last else
+                   "🎵 Собеседник хочет следующий отрывок.")
+        try:
+            if current(ctx, row):
+                await ctx.bot.send_message(partner, message, reply_markup=keyboard)
+        except Exception:
+            log.warning("Music next-clip request delivery failed", exc_info=True)
+        return "waiting", stage
+    if stage + 1 >= len(track_for(row)["clips"]):
+        await resolve(ctx, row, None)
+        return "resolved", stage
+    async with db._number_reward_lock:
+        if not current(ctx, row):
+            return "stale", stage
+        cur = await db.db.execute(
+            "UPDATE battle_games SET answer_a=answer_a+1,answer_b=0,updated_at=? WHERE id=? AND status='active' AND question_index=? AND answer_a=?",
+            (int(time.time()), gid, rnd, stage),
+        )
+        await db.db.commit()
+        fresh = await db.get_battle(gid) if cur.rowcount else None
+    if fresh is None:
+        return "stale", stage
+    await send_clip(ctx, fresh, advanced=True, exclude_uid=uid if from_player else None)
+    return "advanced", stage + 1
 
 
 async def callback(event, ctx):
@@ -399,24 +476,10 @@ async def callback(event, ctx):
         elif action == "next" and status == "round_done" and rnd == row["question_index"]:
             sql, params = ("UPDATE battle_games SET status='active',question_index=question_index+1,answer_a=0,answer_b=0,updated_at=? WHERE id=? AND status='round_done' AND question_index=?",
                            (int(time.time()), gid, rnd))
-        elif action == "skip" and status == "active" and rnd == row["question_index"] and stage == row["answer_a"]:
-            bit = 1 if uid == pair(row)[0] else 2
-            votes = int(row["answer_b"] or 0) | bit
-            if votes != 3:
-                async with db._number_reward_lock:
-                    await db.db.execute(
-                        "UPDATE battle_games SET answer_b=?,updated_at=? WHERE id=? AND status='active'",
-                        (votes, int(time.time()), gid),
-                    )
-                    await db.db.commit()
-                await ctx.ack("Ждём согласия собеседника")
-                return
-            if stage + 1 >= len(track_for(row)["clips"]):
-                await ctx.ack()
-                await resolve(ctx, row, None)
-                return
-            sql, params = ("UPDATE battle_games SET answer_a=answer_a+1,answer_b=0,updated_at=? WHERE id=? AND status='active' AND question_index=? AND answer_a=?",
-                           (int(time.time()), gid, rnd, stage))
+        elif action == "skip":
+            result, _ = await vote_next(ctx, uid, gid, rnd, stage)
+            await ctx.ack({"waiting": "Ждём согласия собеседника", "advanced": "Следующий отрывок", "resolved": "Песня пропущена"}.get(result, "Кнопка уже неактуальна"))
+            return
         else:
             await ctx.ack("Кнопка уже неактуальна")
             return
