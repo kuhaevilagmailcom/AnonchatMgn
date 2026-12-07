@@ -17,7 +17,7 @@ const headers={'X-Telegram-Init-Data':tg?.initData||''};
 if(tg?.initData)fetch('/api/miniapp/me',{headers,cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>theme(d?.user?.theme)).catch(()=>{});
 async function api(path,body){const r=await fetch('/api/miniapp/music/'+path,{headers:body?{...headers,'Content-Type':'application/json'}:headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store'});if(!r.ok){let msg='Действие недоступно. Попробуй ещё раз.';try{const d=await r.json();msg=d.message||d.error||msg;}catch(_){}const error=Error(msg);error.status=r.status;throw error;}return r.json();}
 function showRound(round,total=5){$('round').textContent=(round+1)+' / '+total;document.querySelectorAll('#rounds i').forEach((el,i)=>{el.classList.toggle('done',i<round);el.classList.toggle('active',i===round);});}
-function setPlaying(playing){$('playText').textContent=playing?'Пауза':audio.ended?'Повторить':'Слушать';$('playIcon').innerHTML=playing?'<path d="M9 5v14M15 5v14"/>':'<path d="m8 5 12 7-12 7z"/>';}
+function setPlaying(playing){const label=playing?'Пауза':audio.ended?'Повторить':'Слушать';play.setAttribute('aria-label',label);play.title=label;$('playIcon').innerHTML=playing?'<path d="M8 5h3v14H8zM14 5h3v14h-3z"/>':'<path d="m8 5 12 7-12 7z"/>';}
 function update(){const ratio=audio.duration>0?Math.min(1,audio.currentTime/audio.duration):0;bars.forEach((b,i)=>b.classList.toggle('played',i<Math.round(ratio*bars.length)));seek.value=String(Math.round(ratio*1000));$('elapsed').textContent=time(audio.currentTime);if(Number.isFinite(audio.duration))$('total').textContent=time(Math.round(audio.duration));}
 function tick(){update();if(!audio.paused&&!audio.ended)frame=requestAnimationFrame(tick);}
 function clearMedia(){mediaSeq++;audio.pause();audio.removeAttribute('src');audio.load();if(mediaUrl)URL.revokeObjectURL(mediaUrl);mediaUrl='';mediaKey='';play.disabled=true;seek.disabled=true;setPlaying(false);update();}
@@ -42,10 +42,20 @@ audio.addEventListener('pause',()=>{cancelAnimationFrame(frame);setPlaying(false
 audio.addEventListener('ended',()=>{cancelAnimationFrame(frame);setPlaying(false);update();});
 audio.addEventListener('loadedmetadata',()=>{seek.disabled=false;update();});
 audio.addEventListener('error',()=>{if(audio.getAttribute('src')){status.textContent='Не удалось воспроизвести отрывок.';mediaKey='';}});
+const answerInput=$('answer'),suggestions=$('trackSuggestions');
+let suggestionTimer=null,suggestionRevision=0,suggestionItems=[],suggestionCursor=-1;
+function closeSuggestions(){clearTimeout(suggestionTimer);suggestionRevision++;suggestionItems=[];suggestionCursor=-1;suggestions.replaceChildren();suggestions.hidden=true;answerInput.setAttribute('aria-expanded','false');answerInput.removeAttribute('aria-activedescendant');}
+function chooseTrack(i){const item=suggestionItems[i];if(!item||!state?.can_guess||busy)return;answerInput.value=item.artist+' — '+item.title;closeSuggestions();answerInput.focus({preventScroll:true});}
+function highlightTrack(i){suggestionCursor=i;Array.from(suggestions.children).forEach((el,j)=>el.setAttribute('aria-selected',String(j===i)));const el=suggestions.children[i];if(el){answerInput.setAttribute('aria-activedescendant',el.id);el.scrollIntoView({block:'nearest'});}else answerInput.removeAttribute('aria-activedescendant');}
+function showSuggestions(items){suggestionItems=items;suggestionCursor=-1;suggestions.replaceChildren();items.forEach((item,i)=>{const button=document.createElement('button');button.type='button';button.className='track-option';button.id='track-option-'+i;button.setAttribute('role','option');button.setAttribute('aria-selected','false');button.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 18V5l12-2v13M9 18c0 1.7-1.6 3-3.5 3S2 19.7 2 18s1.6-3 3.5-3S9 16.3 9 18ZM21 16c0 1.7-1.6 3-3.5 3S14 17.7 14 16s1.6-3 3.5-3 3.5 1.3 3.5 3Z"/></svg><span><strong></strong><small></small></span>';button.querySelector('strong').textContent=item.title;button.querySelector('small').textContent=item.artist;button.addEventListener('pointerdown',e=>e.preventDefault());button.addEventListener('click',()=>chooseTrack(i));suggestions.append(button);});suggestions.hidden=!items.length;answerInput.setAttribute('aria-expanded',String(!!items.length));}
+answerInput.addEventListener('input',()=>{closeSuggestions();const q=answerInput.value.trim();if(q.length<2||!state?.can_guess||busy)return;const rev=suggestionRevision,round=state.round;suggestionTimer=setTimeout(async()=>{try{const d=await api('suggest?'+new URLSearchParams({g:String(g),q}));if(rev===suggestionRevision&&state?.can_guess&&state.round===round&&answerInput.value.trim()===q&&!busy&&!closed)showSuggestions(d.tracks||[]);}catch(_){}},180);});
+answerInput.addEventListener('keydown',e=>{if(suggestions.hidden)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const step=e.key==='ArrowDown'?1:-1;highlightTrack((suggestionCursor+step+suggestionItems.length)%suggestionItems.length);}else if(e.key==='Enter'&&suggestionCursor>=0){e.preventDefault();chooseTrack(suggestionCursor);}else if(e.key==='Escape'){e.preventDefault();closeSuggestions();}});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#answerPanel'))closeSuggestions();});
 function notice(text){$('duelNotice').hidden=!text;$('duelNotice').textContent=text||'';}
 function render(s){
   const changed=state&&state.round!==s.round;
-  if(changed)$('answer').value='';
+  if(changed){answerInput.value='';closeSuggestions();}
+  if(!s.can_guess)closeSuggestions();
   state=s;showRound(s.round,s.rounds);
   $('scoreboard').hidden=false;$('myScore').textContent=s.score;$('peerScore').textContent=s.partner_score;
   $('myAttempts').textContent=s.attempts+' / 5 попыток';$('peerAttempts').textContent=s.partner_attempts+' / 5 попыток';
@@ -73,12 +83,12 @@ function render(s){
   if(!$('musicCard').hidden){loadClip(s.round,s.reveal?s.reveal.stage:s.stage,!!s.reveal);}else if(mediaKey){clearMedia();}
 }
 async function refresh(){if(closed||busy||polling||replayOnly)return;polling=true;const rev=revision;try{const fresh=await api('state?g='+g);if(!closed&&!busy&&rev===revision)render(fresh);}catch(e){if(!closed&&!busy&&rev===revision){if(e.status===404&&state){render({...state,status:'cancelled',connected:false,can_guess:false,can_advance:false,can_next_round:false,reveal:null});notice('Игра завершена.');}else notice(e.message);}}finally{polling=false;}}
-async function action(kind,answer){if(!state||busy||closed)return;revision++;busy=true;haptic();render(state);try{const d=await api('action',{g,r:state.round,s:state.stage,action:kind,...(answer?{answer}:{})});render(d.state);if(d.message)status.textContent=d.message;if(kind==='guess')$('answer').value='';}catch(e){status.textContent=e.message;}finally{busy=false;if(state)render(state);}}
+async function action(kind,answer){if(!state||busy||closed)return;closeSuggestions();revision++;busy=true;haptic();render(state);try{const d=await api('action',{g,r:state.round,s:state.stage,action:kind,...(answer?{answer}:{})});render(d.state);if(d.message)status.textContent=d.message;if(kind==='guess')$('answer').value='';}catch(e){status.textContent=e.message;}finally{busy=false;if(state)render(state);}}
 $('answerForm').addEventListener('submit',e=>{e.preventDefault();const value=$('answer').value.trim();if(value)action('guess',value);});
 $('nextClip').addEventListener('click',()=>action('skip'));
 $('nextTrack').addEventListener('click',()=>action('next'));
 $('stopGame').addEventListener('click',()=>{if(confirm('Завершить игру?'))action('stop');});
-function shutdown(){closed=true;clearInterval(timer);cancelAnimationFrame(frame);clearMedia();}
+function shutdown(){closeSuggestions();closed=true;clearInterval(timer);cancelAnimationFrame(frame);clearMedia();}
 function close(){shutdown();haptic();tg?.close();}
 $('close').addEventListener('click',close);$('closeTop').addEventListener('click',close);
 window.addEventListener('pagehide',shutdown);

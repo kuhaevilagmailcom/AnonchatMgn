@@ -1057,6 +1057,21 @@ class MiniAppServer:
             raise _json_error(404, "Игра не найдена")
         return row
 
+    async def music_suggest(self, request: web.Request) -> web.Response:
+        from . import music_game as MG
+        uid, _ = self._telegram_user(request)
+        if await self.db.is_restricted(uid):
+            raise _json_error(403, "Игра недоступна")
+        try:
+            gid = int(request.query["g"])
+        except (KeyError, ValueError):
+            raise _json_error(400, "Неверная игра")
+        row = await self._music_row(uid, gid)
+        if row["status"] != "active" or not MG.current(self, row) or MG.wrong_count(row, uid) >= MG.MAX_WRONG:
+            return web.json_response({"tracks": []}, headers={"Cache-Control": "no-store"})
+        query = request.query.get("q", "")[:200]
+        return web.json_response({"tracks": MG.suggest_tracks(query)}, headers={"Cache-Control": "no-store"})
+
     async def music_state(self, request: web.Request) -> web.Response:
         from . import music_game as MG
         uid, _ = self._telegram_user(request)
@@ -2918,6 +2933,7 @@ class MiniAppServer:
         app.router.add_get("/api/miniapp/music/clip", self.music_clip)
         app.router.add_post("/api/miniapp/music/next", self.music_next)
         app.router.add_get("/api/miniapp/music/state", self.music_state)
+        app.router.add_get("/api/miniapp/music/suggest", self.music_suggest)
         app.router.add_post("/api/miniapp/music/action", self.music_action)
         app.router.add_get("/api/miniapp/ws", self.websocket)
         app.router.add_get("/api/miniapp/me", self.me)

@@ -18,7 +18,8 @@ from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarku
 from urllib.parse import urlsplit
 
 from . import dice_duels as DD, word_game as WG, keyboards as K
-from .music_requested import requested_keys, is_requested
+from .music_requested import requested_keys, is_requested, requested_tracks
+from functools import lru_cache
 
 log = logging.getLogger(__name__)
 DURATIONS = (1, 3, 5, 10, 15, 30)
@@ -173,6 +174,42 @@ def matches(text: str, track: dict) -> bool:
                 and any(same_answer(right, title) for title in titles)):
             return True
     return False
+
+
+@lru_cache(maxsize=1)
+def _suggestion_index():
+    """Index the whole requested playlist, independent of the current answer."""
+    rows = []
+    for track in requested_tracks():
+        artist, title = track["artist"], track["title"]
+        forms = tuple((normalize(v), sound_key(v)) for v in
+                      (title, artist, artist + " " + title, title + " " + artist))
+        rows.append((artist, title, forms))
+    return rows
+
+
+def suggest_tracks(query: str, limit: int = 8):
+    q = normalize(query)
+    if len(q) < 2 or len(q) > 200:
+        return []
+    phonetic = sound_key(q)
+    found = []
+    for artist, title, forms in _suggestion_index():
+        ranks = []
+        for i, (plain, sound) in enumerate(forms):
+            for needle, haystack in ((q, plain), (phonetic, sound)):
+                if needle == haystack:
+                    ranks.append(i)
+                elif haystack.startswith(needle):
+                    ranks.append(10 + i)
+                elif needle in haystack:
+                    ranks.append(20 + i)
+                elif all(word in haystack.split() for word in needle.split()):
+                    ranks.append(30 + i)
+        if ranks:
+            found.append((min(ranks), artist, title))
+    found.sort(key=lambda t: (t[0], normalize(t[1]), normalize(t[2]), t[1], t[2]))
+    return [{"artist": artist, "title": title} for _, artist, title in found[:max(1, min(12, limit))]]
 
 
 def markup(*rows):
