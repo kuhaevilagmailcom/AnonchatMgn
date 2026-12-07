@@ -85,7 +85,10 @@ def load_catalog() -> list[dict]:
         if not isinstance(aliases, list):
             aliases = []
         out.append({"title": title, "artist": artist, "clips": clips,
-                    "aliases": [a for a in aliases if isinstance(a, str) and 0 < len(a) <= 200]})
+                    "aliases": [a for a in aliases if isinstance(a, str) and 0 < len(a) <= 200],
+                    "credit": str(entry.get("credit", ""))[:300],
+                    "license": str(entry.get("license", ""))[:100],
+                    "source_url": str(entry.get("source_url", ""))[:500]})
     return out
 
 
@@ -174,7 +177,8 @@ async def send_clip(ctx, row):
             sent = await ctx.bot.send_voice(
                 uid, media,
                 caption=f"🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\n"
-                        "Напиши название песни или исполнителя.",
+                        "Напиши название песни или исполнителя.\n"
+                        "Источники и лицензии: github.com/kuhaevilagmailcom/AnonchatMgn/blob/main/assets/music/starter.json",
                 reply_markup=buttons,
             )
             if not clip.startswith("file_id:") and sent.voice:
@@ -224,6 +228,15 @@ async def resolve(ctx, row, winner: int | None):
     ))
     title = html.escape(track["title"])
     artist = html.escape(track["artist"])
+    credit = ""
+    if track.get("credit"):
+        credit = "\nЗапись: " + html.escape(track["credit"])
+        credit += " · " + html.escape(track.get("license", "")) + " · нарезка/перекодирование"
+        license_name = track.get("license", "")
+        if license_name in ("CC BY 3.0", "CC BY 4.0"):
+            credit += "\nhttps://creativecommons.org/licenses/by/" + license_name[-3:] + "/"
+        if track.get("source_url"):
+            credit += "\n" + html.escape(track["source_url"])
     for uid in (a, b):
         if not current(ctx, row):
             break
@@ -236,7 +249,7 @@ async def resolve(ctx, row, winner: int | None):
             ending = "\n🏁 " + ("Ничья!" if own == other else "Ты победил!" if own > other else "Собеседник победил!")
         try:
             await ctx.bot.send_message(
-                uid, f"{result}\n🎵 <b>{artist} — {title}</b>\nСчёт: {own}:{other}{ending}",
+                uid, f"{result}\n🎵 <b>{artist} — {title}</b>\nСчёт: {own}:{other}{ending}{credit}",
                 parse_mode="HTML", reply_markup=buttons,
             )
         except Exception:
@@ -302,7 +315,13 @@ async def callback(event, ctx):
             if len(catalog) < ROUNDS:
                 await ctx.ack("Музыкальная база ещё не подключена", alert=True)
                 return
-            selected = random.sample(catalog, ROUNDS)
+            groups = {}
+            for track in catalog:
+                groups.setdefault(normalize(track["artist"]), []).append(track)
+            if len(groups) >= ROUNDS:
+                selected = [random.choice(group) for group in random.sample(list(groups.values()), ROUNDS)]
+            else:
+                selected = random.sample(catalog, ROUNDS)
             async with db._number_reward_lock:
                 if ctx.mm.partner(uid) != partner or ctx.mm.partner(partner) != uid:
                     await ctx.ack("Диалог завершён", alert=True)

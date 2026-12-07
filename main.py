@@ -205,6 +205,15 @@ async def main() -> None:  # pragma: no cover
         format="%(asctime)s | %(levelname)-7s | %(name)s | %(message)s",
     )
 
+    # The catalog seed is optional and never blocks bot startup/polling.
+    music_seed = None
+    try:
+        music_seed = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "scripts.seed_music_catalog"
+        )
+    except OSError:
+        log.exception("Unable to start music catalog seed")
+
     bot, dp, database, mm, pack = build(cfg)
     await database.start()
     live_chat.bind_database(database)
@@ -282,6 +291,12 @@ async def main() -> None:  # pragma: no cover
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
+        if music_seed is not None and music_seed.returncode is None:
+            try:
+                music_seed.terminate()
+            except ProcessLookupError:
+                pass
+            await music_seed.wait()
         if janitor_task is not None:
             janitor_task.cancel()
         if menu_task is not None:

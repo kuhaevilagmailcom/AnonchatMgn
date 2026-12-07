@@ -57,7 +57,9 @@ def build(manifest, dest):
             clips.append(name)
         catalog.append({"title": item["title"], "artist": item["artist"],
                         "aliases": item.get("aliases", []), "permission_confirmed": True,
-                        "full_track_permission": full, "clips": clips})
+                        "full_track_permission": full, "clips": clips,
+                        "credit": item.get("credit", ""), "license": item.get("license", ""),
+                        "source_url": item.get("source_url", "")})
     temporary = dest / "catalog.json.tmp"
     temporary.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(dest / "catalog.json")
