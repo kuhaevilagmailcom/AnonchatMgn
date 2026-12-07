@@ -9,7 +9,8 @@ from types import SimpleNamespace
 from anonchat.db import Database
 from anonchat.music_game import guess, vote_next, lock, public_state
 
-from anonchat.music_game import matches, normalize, transliterate
+from anonchat.music_game import matches, normalize, transliterate, suggest_tracks, _suggestion_index
+from unittest.mock import patch
 
 
 class MusicAnswers(unittest.TestCase):
@@ -51,6 +52,21 @@ class MusicAnswers(unittest.TestCase):
         row.update(status="round_done", music_winner_id=2, music_round_reward=50)
         self.assertEqual(public_state(ctx, row, 2)["reward"], 50)
         self.assertTrue(public_state(ctx, row, 1)["can_next_round"])
+
+    def test_autocomplete_is_catalog_based(self):
+        tracks = [{"artist": "MACAN", "title": "ASPHALT 8"},
+                  {"artist": "MACAN", "title": "Кино"},
+                  {"artist": "Другой", "title": "Песня"}]
+        _suggestion_index.cache_clear()
+        try:
+            with patch("anonchat.music_game.requested_tracks", return_value=tracks):
+                self.assertEqual(suggest_tracks("м"), [])
+                self.assertEqual(suggest_tracks("макан"), tracks[:2])
+                self.assertEqual(suggest_tracks("асфальт"), tracks[:1])
+                self.assertEqual(suggest_tracks("МАКАН ASPHALT 8"), tracks[:1])
+                self.assertEqual(suggest_tracks("несуществующий"), [])
+        finally:
+            _suggestion_index.cache_clear()
 
     def test_normalization(self):
         self.assertEqual(normalize(" Ёлка!!! "), "елка")
