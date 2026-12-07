@@ -3,26 +3,42 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000"><meta name="color-scheme" content="dark">
 <title>Угадай песню · АНОН МГН</title><link rel="icon" href="/assets/anon-mgn-logo.png">
-<link rel="stylesheet" href="/styles.css?v=54"><link rel="stylesheet" href="/music-player.css?v=6">
-<script src="https://telegram.org/js/telegram-web-app.js"></script><script defer src="/music-player.js?v=6"></script>
+<link rel="stylesheet" href="/styles.css?v=54"><link rel="stylesheet" href="/music-player.css?v=7">
+<script src="https://telegram.org/js/telegram-web-app.js"></script><script defer src="/music-player.js?v=7"></script>
 </head><body data-theme="pink" class="music-body">
 <main class="music-shell">
-<header class="music-header"><img class="logo" src="/assets/anon-mgn-logo.png" alt="АНОН МГН"><button class="icon-btn" id="closeTop" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
+<header class="music-header">
+<div class="music-nav">
+<button class="music-icon" id="closeTop" aria-label="Вернуться в диалог" title="Назад"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+<button class="music-icon" id="sound" aria-label="Выключить звук" title="Выключить звук"><svg id="soundIcon" viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6M18 5a9 9 0 0 1 0 14"/></svg></button>
+</div>
+<div class="music-brand"><img src="/assets/anon-mgn-logo.png" alt="АНОН МГН"><span>УГАДАЙ ПЕСНЮ</span></div>
+<div class="music-score" id="scoreboard" hidden><strong id="myScore">0</strong><small>СЧЁТ</small></div>
+</header>
 <section class="music-content">
-<div class="music-heading"><div><p class="music-kicker">ИГРЫ</p><h1>Угадай песню</h1></div><span class="music-round" id="round">1 / 5</span></div>
-<div class="music-rounds" id="rounds" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-<div class="duel-score" id="scoreboard" hidden><div><small>ВЫ</small><strong id="myScore">0</strong><span id="myAttempts">5 попыток</span></div><b>:</b><div><small>СОБЕСЕДНИК</small><strong id="peerScore">0</strong><span id="peerAttempts">5 попыток</span></div></div>
+<div class="music-opponent">
+<span class="opponent-avatar" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></svg></span>
+<div class="opponent-copy"><strong>Собеседник</strong><small><span id="peerScore">0</span> очков · <span id="peerAttempts">5/5 попыток</span></small></div>
+<span class="music-round">РАУНД <b id="round">1 / 5</b></span>
+</div>
 <div class="duel-notice" id="duelNotice" role="status" hidden></div>
+<div class="guess-area" id="guessArea" hidden>
+<div class="guess-list" id="guessList" aria-label="Ваши попытки"></div>
+<div class="guess-caption"><span id="myAttempts">5 / 5 попыток</span><span id="fragment">Отрывок 1</span></div>
+</div>
 <div class="music-card" id="musicCard">
-<div class="music-card-head"><button class="music-play-icon" id="play" type="button" aria-label="Слушать" title="Слушать" disabled><svg id="playIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg></button><div><strong id="fragment">Отрывок 1</strong><small id="duration">1 секунда</small></div></div>
-<div class="music-seek"><div class="music-wave" id="wave" aria-hidden="true"></div><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Перемотка отрывка" disabled></div>
-<div class="music-time"><span id="elapsed">0:00</span><span id="total">0:01</span></div>
+<span class="duration-tag" id="duration">1 сек.</span>
+<div class="music-seek"><div class="seek-track" aria-hidden="true"><div id="seekFill"></div><i></i><i></i><i></i><i></i><i></i></div><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Перемотка отрывка" disabled></div>
+<div class="music-time"><span id="elapsed">0:00</span><span class="time-slash">/</span><span id="total">0:01</span></div>
 <audio id="audio" preload="auto"></audio>
+<button class="music-play-icon" id="play" type="button" aria-label="Слушать" title="Слушать" disabled><svg id="playIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5 12 7-12 7z"/></svg></button>
 </div>
 <p class="music-hint" id="status" role="status">Загружаем отрывок…</p>
-<section class="duel-answer" id="answerPanel" hidden><form id="answerForm"><label for="answer">Ваш ответ</label><div class="duel-input"><input id="answer" placeholder="Автор — песня" maxlength="200" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="trackSuggestions"><button type="submit" class="action accent" id="submitAnswer" aria-label="Отправить ответ"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></svg></button></div><div class="track-suggestions" id="trackSuggestions" role="listbox" aria-label="Найденные песни" hidden></div><small>Или просто название песни</small></form></section>
 <section class="duel-result" id="resultPanel" hidden><small id="resultLabel">Ответ</small><strong id="resultTitle"></strong><p id="resultDetail"></p></section>
-<div class="duel-controls" id="controls" hidden><button class="primary" id="nextClip">Следующий отрывок</button><button class="primary" id="nextTrack" hidden>Следующий трек</button><button class="action danger" id="stopGame">Завершить игру</button></div>
-<button class="action music-close" id="close"><svg viewBox="0 0 24 24"><path d="m12 19-7-7 7-7M5 12h14"/></svg>Вернуться в диалог</button>
+<div class="music-bottom">
+<section class="duel-answer" id="answerPanel" hidden><form id="answerForm"><label for="answer" class="sr-only">Ваш ответ</label><div class="duel-input"><input id="answer" placeholder="Автор — песня" maxlength="200" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="trackSuggestions"><button type="submit" class="music-send" id="submitAnswer" aria-label="Отправить ответ"><svg viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4 20-7ZM22 2 11 13"/></svg></button></div><div class="track-suggestions" id="trackSuggestions" role="listbox" aria-label="Найденные песни" hidden></div></form></section>
+<div class="duel-controls" id="controls" hidden><button class="music-action" id="nextClip">Пропустить</button><button class="music-action" id="nextTrack" hidden>Дальше</button><button class="music-stop" id="stopGame">Завершить игру</button></div>
+</div>
+<button class="music-close" id="close">Вернуться в диалог</button>
 </section>
 </main></body></html>

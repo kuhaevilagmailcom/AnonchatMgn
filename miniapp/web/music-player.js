@@ -3,8 +3,9 @@ const qs=new URLSearchParams(location.search);
 const $=id=>document.getElementById(id);
 const audio=$('audio'), play=$('play'), seek=$('seek'), status=$('status');
 const durations=[1,3,5,10,15,30];
-const heights=[14,22,10,30,44,28,18,38,51,29,16,24,43,33,12,25,48,38,20,11,30,49,39,23,14,34,53,36,19,10,24,39,48,25,15,33,45,21,12,28,38,17];
-const bars=heights.map(h=>{const el=document.createElement('i');el.style.setProperty('--h',h+'px');$('wave').append(el);return el;});
+const guessList=$('guessList');
+const guessRows=Array.from({length:6},()=>{const el=document.createElement('div');el.className='guess-row';guessList.append(el);return el;});
+$('sound').addEventListener('click',()=>{audio.muted=!audio.muted;const label=audio.muted?'Включить звук':'Выключить звук';$('sound').title=label;$('sound').setAttribute('aria-label',label);$('soundIcon').innerHTML=audio.muted?'<path d="M11 5 6 9H3v6h3l5 4zM16 9l5 6m0-6-5 6"/>':'<path d="M11 5 6 9H3v6h3l5 4zM15 9a4 4 0 0 1 0 6M18 5a9 9 0 0 1 0 14"/>';});
 let mediaUrl='',frame=0,state=null,mediaKey='',mediaSeq=0,busy=false,polling=false,timer=null,closed=false;
 let replayOnly=qs.get('replay')==='1',revision=0;
 const g=Number(qs.get('g')),initialRound=Number(qs.get('r')),initialStage=Number(qs.get('s'));
@@ -18,7 +19,7 @@ if(tg?.initData)fetch('/api/miniapp/me',{headers,cache:'no-store'}).then(r=>r.ok
 async function api(path,body){const r=await fetch('/api/miniapp/music/'+path,{headers:body?{...headers,'Content-Type':'application/json'}:headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store'});if(!r.ok){let msg='Действие недоступно. Попробуй ещё раз.';try{const d=await r.json();msg=d.message||d.error||msg;}catch(_){}const error=Error(msg);error.status=r.status;throw error;}return r.json();}
 function showRound(round,total=5){$('round').textContent=(round+1)+' / '+total;document.querySelectorAll('#rounds i').forEach((el,i)=>{el.classList.toggle('done',i<round);el.classList.toggle('active',i===round);});}
 function setPlaying(playing){const label=playing?'Пауза':audio.ended?'Повторить':'Слушать';play.setAttribute('aria-label',label);play.title=label;$('playIcon').innerHTML=playing?'<path d="M8 5h3v14H8zM14 5h3v14h-3z"/>':'<path d="m8 5 12 7-12 7z"/>';}
-function update(){const ratio=audio.duration>0?Math.min(1,audio.currentTime/audio.duration):0;bars.forEach((b,i)=>b.classList.toggle('played',i<Math.round(ratio*bars.length)));seek.value=String(Math.round(ratio*1000));$('elapsed').textContent=time(audio.currentTime);if(Number.isFinite(audio.duration))$('total').textContent=time(Math.round(audio.duration));}
+function update(){const ratio=audio.duration>0?Math.min(1,audio.currentTime/audio.duration):0;$('seekFill').style.width=(ratio*100)+'%';seek.value=String(Math.round(ratio*1000));$('elapsed').textContent=time(audio.currentTime);if(Number.isFinite(audio.duration))$('total').textContent=time(Math.round(audio.duration));}
 function tick(){update();if(!audio.paused&&!audio.ended)frame=requestAnimationFrame(tick);}
 function clearMedia(){mediaSeq++;audio.pause();audio.removeAttribute('src');audio.load();if(mediaUrl)URL.revokeObjectURL(mediaUrl);mediaUrl='';mediaKey='';play.disabled=true;seek.disabled=true;setPlaying(false);update();}
 async function loadClip(round,stage,replay=false){
@@ -51,12 +52,25 @@ function showSuggestions(items){suggestionItems=items;suggestionCursor=-1;sugges
 answerInput.addEventListener('input',()=>{closeSuggestions();const q=answerInput.value.trim();if(q.length<2||!state?.can_guess||busy)return;const rev=suggestionRevision,round=state.round;suggestionTimer=setTimeout(async()=>{try{const d=await api('suggest?'+new URLSearchParams({g:String(g),q}));if(rev===suggestionRevision&&state?.can_guess&&state.round===round&&answerInput.value.trim()===q&&!busy&&!closed)showSuggestions(d.tracks||[]);}catch(_){}},180);});
 answerInput.addEventListener('keydown',e=>{if(suggestions.hidden)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const step=e.key==='ArrowDown'?1:-1;highlightTrack(suggestionCursor<0?(step>0?0:suggestionItems.length-1):(suggestionCursor+step+suggestionItems.length)%suggestionItems.length);}else if(e.key==='Enter'&&suggestionCursor>=0){e.preventDefault();chooseTrack(suggestionCursor);}else if(e.key==='Escape'){e.preventDefault();closeSuggestions();}});
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#answerPanel'))closeSuggestions();});
+function renderGuesses(s){
+  $('guessArea').hidden=false;
+  const wrong=Math.max(0,5-s.attempts),history=s.guesses||[],revealed=s.reveal,correct=s.outcome==='win';
+  guessRows.forEach((el,i)=>{
+    let kind='',text='',icon='';
+    if(i<5&&i<wrong){kind='wrong';text=history[i]||'Неверный ответ';icon='<path d="m7 7 10 10M17 7 7 17"/>';}
+    else if(i<5&&i===wrong&&correct&&revealed){kind='correct';text=revealed.artist+' — '+revealed.title;icon='<path d="m5 12 4 4L19 6"/>';}
+    else if(i<5&&i===wrong&&s.can_guess){kind='current';}
+    else if(i===5){kind=revealed?'revealed':'result-empty';text=revealed?revealed.artist+' — '+revealed.title:'';icon=revealed?'<path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3M21 16a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3"/>':'';}
+    const signature=[kind,text].join('|');if(el.dataset.value===signature)return;el.dataset.value=signature;
+    el.className='guess-row '+kind;el.replaceChildren();if(icon){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.innerHTML=icon;el.append(svg);}const label=document.createElement('span');label.textContent=text;el.append(label);
+  });
+}
 function notice(text){$('duelNotice').hidden=!text;$('duelNotice').textContent=text||'';}
 function render(s){
   const changed=state&&state.round!==s.round;
   if(changed){answerInput.value='';closeSuggestions();}
   if(!s.can_guess)closeSuggestions();
-  state=s;showRound(s.round,s.rounds);
+  state=s;showRound(s.round,s.rounds);renderGuesses(s);
   $('scoreboard').hidden=false;$('myScore').textContent=s.score;$('peerScore').textContent=s.partner_score;
   $('myAttempts').textContent=s.attempts+' / 5 попыток';$('peerAttempts').textContent=s.partner_attempts+' / 5 попыток';
   const active=s.connected&&s.status==='active', ended=s.status==='round_done'||s.status==='finished';
@@ -64,7 +78,7 @@ function render(s){
   $('answerPanel').hidden=!s.can_guess;$('controls').hidden=!(s.connected&&(active||s.can_next_round));
   $('nextClip').hidden=!s.can_advance;$('nextTrack').hidden=!s.can_next_round;
   $('stopGame').hidden=!(active||s.can_next_round);
-  $('nextClip').textContent=s.partner_requested?(s.last_clip?'Согласиться и пропустить':'Слушать следующий отрывок'):s.requested&&s.partner_attempts>0?'Ждём собеседника…':s.last_clip?'Пропустить трек':'Следующий отрывок';
+  $('nextClip').textContent=s.partner_requested?(s.last_clip?'Пропустить трек':'Следующий отрывок'):s.requested&&s.partner_attempts>0?'Ожидание…':s.last_clip?'Пропустить трек':'Пропустить';
   $('nextClip').disabled=busy||(s.requested&&!s.partner_requested&&s.partner_attempts>0);
   $('nextTrack').disabled=busy;$('submitAnswer').disabled=busy;$('answer').disabled=busy;
   let n='';
@@ -96,7 +110,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 (async()=>{try{
  if(!tg?.initData)throw Error('Открой игру из сообщения бота.');
  if(!Number.isInteger(g)||g<=0||!Number.isInteger(initialRound)||initialRound<0||!Number.isInteger(initialStage)||initialStage<0)throw Error('Неверная игра.');
- if(replayOnly){showRound(initialRound);await loadClip(initialRound,initialStage,true);return;}
+ if(replayOnly){showRound(initialRound);$('guessArea').hidden=true;document.querySelector('.music-opponent').hidden=true;await loadClip(initialRound,initialStage,true);return;}
  if(qs.get('next')==='1'){try{await api('next',{g,r:initialRound,s:initialStage});}catch(_){}}
  await refresh();if(!state||!['finished','cancelled'].includes(state.status))timer=setInterval(refresh,1500);
 }catch(e){status.textContent=e.message;}})();

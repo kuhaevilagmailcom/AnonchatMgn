@@ -41,11 +41,14 @@ class MusicAnswers(unittest.TestCase):
                "status": "active", "question_ids": json.dumps([track] * 5),
                "answer_a": 0, "answer_b": 1, "music_wrong_a": 5,
                "music_wrong_b": 2, "music_winner_id": 0, "music_round_reward": 0,
-               "reward_total_a": 0, "reward_total_b": 0}
+               "reward_total_a": 0, "reward_total_b": 0, "music_guesses_a": json.dumps(["мой ответ"]), "music_guesses_b": json.dumps(["секрет собеседника"])}
         a, b = public_state(ctx, row, 1), public_state(ctx, row, 2)
         self.assertEqual(a["reveal"]["title"], "ASPHALT 8")
         self.assertFalse(a["can_guess"])
         self.assertIsNone(b["reveal"])
+        self.assertEqual(a["guesses"], ["мой ответ"])
+        self.assertEqual(b["guesses"], ["секрет собеседника"])
+        self.assertNotIn("секрет собеседника", json.dumps(a, ensure_ascii=False))
         self.assertTrue(b["can_guess"])
         self.assertTrue(b["partner_requested"])
         self.assertNotIn("secret", json.dumps(b))

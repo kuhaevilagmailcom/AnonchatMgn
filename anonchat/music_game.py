@@ -408,6 +408,18 @@ async def resolve(ctx, row, winner: int | None):
             await db.record_game_engagement(uid, "music", matches=sa if uid == a else sb, total=ROUNDS)
 
 
+def guess_history(row, uid):
+    """Only the current participant's incorrect answers, never the partner's."""
+    column = "music_guesses_a" if uid == int(row["user_a"]) else "music_guesses_b"
+    try:
+        values = json.loads(row[column] or "[]")
+        if isinstance(values, list):
+            return [str(value)[:200] for value in values[:MAX_WRONG]]
+    except (KeyError, IndexError, TypeError, ValueError):
+        pass
+    return []
+
+
 async def guess(ctx, partner: int, text: str, *, expected_game=None, expected_round=None) -> bool:
     row = await ctx.db.game_for_pair(ctx.user_id, partner)
     if row is None or row["game_type"] != "music" or row["status"] != "active":
@@ -431,12 +443,16 @@ async def guess(ctx, partner: int, text: str, *, expected_game=None, expected_ro
             await resolve(ctx, fresh, uid)
             return True
         col = "music_wrong_a" if uid == int(fresh["user_a"]) else "music_wrong_b"
+        history_col = "music_guesses_a" if uid == int(fresh["user_a"]) else "music_guesses_b"
+        history = guess_history(fresh, uid)
+        history += ["Неверный ответ"] * max(0, wrong_count(fresh, uid) - len(history))
+        history.append(text.strip()[:200])
         async with db._number_reward_lock:
             if not current(ctx, fresh):
                 return True
             cur = await db.db.execute(
-                f"UPDATE battle_games SET {col}={col}+1,updated_at=? WHERE id=? AND status='active' AND question_index=? AND {col}<?",
-                (int(time.time()), int(fresh["id"]), int(fresh["question_index"]), MAX_WRONG),
+                f"UPDATE battle_games SET {col}={col}+1,{history_col}=?,updated_at=? WHERE id=? AND status='active' AND question_index=? AND {col}<?",
+                (json.dumps(history, ensure_ascii=False), int(time.time()), int(fresh["id"]), int(fresh["question_index"]), MAX_WRONG),
             )
             await db.db.commit()
             fresh = await db.get_battle(int(fresh["id"])) if cur.rowcount else None
@@ -550,6 +566,7 @@ def public_state(ctx, row, uid):
         "game": int(row["id"]), "round": rnd, "rounds": ROUNDS, "stage": stage,
         "status": status, "connected": current(ctx, row),
         "attempts": MAX_WRONG - wrong_count(row, uid),
+        "guesses": guess_history(row, uid),
         "partner_attempts": MAX_WRONG - wrong_count(row, other),
         "score": int(row["reward_total_a"] if uid == a else row["reward_total_b"]),
         "partner_score": int(row["reward_total_b"] if uid == a else row["reward_total_a"]),
@@ -669,10 +686,10 @@ async def callback(event, ctx):
             await notify(ctx, row, "🎵 Игра завершена.", K.chat_keyboard())
             return
         if action == "yes" and status == "invited" and uid != row["inviter_id"]:
-            sql, params = ("UPDATE battle_games SET status='active',answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,music_winner_id=0,music_round_reward=0,updated_at=? WHERE id=? AND status='invited'",
+            sql, params = ("UPDATE battle_games SET status='active',answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,music_guesses_a='[]',music_guesses_b='[]',music_winner_id=0,music_round_reward=0,updated_at=? WHERE id=? AND status='invited'",
                            (int(time.time()), gid))
         elif action == "next" and status == "round_done" and rnd == row["question_index"]:
-            sql, params = ("UPDATE battle_games SET status='active',question_index=question_index+1,answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,music_winner_id=0,music_round_reward=0,updated_at=? WHERE id=? AND status='round_done' AND question_index=?",
+            sql, params = ("UPDATE battle_games SET status='active',question_index=question_index+1,answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,music_guesses_a='[]',music_guesses_b='[]',music_winner_id=0,music_round_reward=0,updated_at=? WHERE id=? AND status='round_done' AND question_index=?",
                            (int(time.time()), gid, rnd))
         elif action == "skip":
             result, _ = await vote_next(ctx, uid, gid, rnd, stage)
