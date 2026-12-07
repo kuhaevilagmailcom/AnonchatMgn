@@ -39,7 +39,7 @@ async function loadClip(round,stage,replay=false){
     const resp=await fetch('/api/miniapp/music/clip?'+params,{headers,cache:'no-store'});
     if(!resp.ok)throw Error('Отрывок недоступен. Попробуй ещё раз.');
     const blob=await resp.blob();if(seq!==mediaSeq||closed)return;
-    mediaUrl=URL.createObjectURL(blob);audio.src=mediaUrl;play.disabled=false;status.textContent=replay?'Прослушай раскрытую песню':'Перемотка доступна внутри отрывка';
+    mediaUrl=URL.createObjectURL(blob);audio.src=mediaUrl;play.disabled=false;status.textContent='';
   }catch(e){if(seq===mediaSeq){mediaKey='';status.textContent=e.message;}}
 }
 seek.addEventListener('input',()=>{if(Number.isFinite(audio.duration)&&audio.duration>0){audio.currentTime=audio.duration*Number(seek.value)/1000;update();}});
@@ -99,7 +99,7 @@ function render(s){
   $('myAttempts').textContent=s.attempts+' / 5 попыток';$('peerAttempts').textContent=s.partner_attempts+' / 5 попыток';
   const active=s.connected&&s.status==='active', ended=s.status==='round_done'||s.status==='finished';
   const finished=s.status==='finished';
-  $('chatHint').hidden=!s.can_guess;$('answerPanel').hidden=!s.can_guess;$('controls').hidden=!(s.connected&&(active||s.can_next_round));
+  $('answerPanel').hidden=!s.can_guess;$('controls').hidden=!(s.connected&&(active||s.can_next_round));
   $('nextClip').hidden=!s.can_advance;$('nextTrack').hidden=!s.can_next_round;
   $('nextClip').textContent=s.last_clip?'Пропустить трек':'Пропустить';
   $('nextClip').disabled=busy||!s.can_advance;

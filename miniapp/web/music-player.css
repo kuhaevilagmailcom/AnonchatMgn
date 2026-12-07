@@ -37,3 +37,5 @@
 
 /* Restore answer form alongside the dynamic action; keep no-zoom controls. */
 .music-bottom{grid-template-columns:minmax(0,1fr) clamp(104px,25%,160px);gap:10px}.music-chat-hint{margin:0 0 8px}.music-bottom .duel-input input{font-size:16px}.music-bottom:has(.duel-answer[hidden]){grid-template-columns:1fr}@media(max-width:350px){.music-bottom{gap:7px;grid-template-columns:minmax(0,1fr) 98px}.music-bottom:has(.duel-answer[hidden]){grid-template-columns:1fr}}
+
+.music-hint:empty{display:none;margin:0;min-height:0}.music-bottom{margin-top:14px}
