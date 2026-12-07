@@ -22,3 +22,13 @@
 @media(min-height:820px){.guess-list{min-height:320px;gap:9px}.guess-row{min-height:43px}.music-play-icon{width:78px;height:78px;margin-top:12px}.music-content{padding-top:20px}}
 @media(max-width:350px){.music-nav{gap:4px}.music-icon{width:32px;height:32px}.music-brand span{font-size:8px;letter-spacing:.5px}.music-action{max-width:118px;padding:7px;font-size:11px}.duel-input input{font-size:13px}.music-round{padding:7px;font-size:9px}}
 @media(prefers-reduced-motion:reduce){.music-body *{animation:none!important;transition:none!important}}
+
+/* Song picker: a compact floating list above the answer, no extra icons or rows. */
+.music-bottom{grid-template-columns:minmax(0,1fr) clamp(104px,25%,160px);gap:10px}
+.duel-input{min-height:54px;border-radius:20px}.duel-input input{padding:14px 0 14px 15px;font-size:14px;font-weight:650}.music-help{flex:none;width:38px;height:48px;display:grid;place-items:center;background:transparent;color:var(--muted)}.music-help svg{width:18px;height:18px}.music-help:active{color:var(--accent)}
+.music-action{width:100%;max-width:none;min-height:54px;border-radius:20px;padding:8px 10px;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.35px}
+.music-submit{background:var(--accent);border-color:var(--accent);color:var(--bg);transition:background .15s var(--ease),transform .15s var(--ease)}.music-submit:active:not(:disabled){background:var(--accent-pressed);color:var(--bg)}.music-submit:disabled{opacity:.45}
+.track-suggestions{bottom:calc(100% + 9px);display:block;max-height:210px;padding:5px;border-radius:17px;background:var(--surface-2);border:1px solid var(--line);box-shadow:0 12px 30px #0009;scrollbar-width:thin;scrollbar-color:var(--muted-2) transparent;overscroll-behavior:contain}
+.track-option{display:block;width:100%;min-height:37px;padding:9px 11px;border:0;border-radius:11px;color:var(--muted);background:transparent;text-align:left;font-size:13px;font-weight:700;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:background .12s var(--ease),color .12s var(--ease)}
+.track-option:hover,.track-option[aria-selected="true"]{background:var(--accent);color:var(--bg)}
+@media(max-width:350px){.music-bottom{gap:7px;grid-template-columns:minmax(0,1fr) 98px}.duel-input input{font-size:12px;padding-left:10px}.music-help{width:30px}.music-action{font-size:11px;padding:7px}}
