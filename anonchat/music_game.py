@@ -1,0 +1,372 @@
+"""Telegram-only song duel. Catalog contains explicitly cleared audio only."""
+from __future__ import annotations
+
+import asyncio
+import html
+import json
+import logging
+import os
+import random
+import re
+import time
+import unicodedata
+import weakref
+from difflib import SequenceMatcher
+from pathlib import Path
+
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+
+from . import dice_duels as DD, word_game as WG, keyboards as K
+
+log = logging.getLogger(__name__)
+DURATIONS = (1, 3, 5, 10, 15, 30)
+REWARDS = (50, 40, 30, 20, 10, 5, 5)
+ROUNDS = 5
+_locks = weakref.WeakValueDictionary()
+_file_ids: dict[str, str] = {}
+
+
+def lock(a: int, b: int):
+    key = tuple(sorted((a, b)))
+    result = _locks.get(key)
+    if result is None:
+        result = asyncio.Lock()
+        _locks[key] = result
+    return result
+
+
+def catalog_path() -> Path:
+    return Path(os.getenv("MUSIC_CATALOG", "data/music/catalog.json")).resolve()
+
+
+def load_catalog() -> list[dict]:
+    """Fail closed: every song must have six licensed, pre-cut clips."""
+    try:
+        raw = json.loads(catalog_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(raw, list):
+        return []
+    out, seen = [], set()
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        title, artist = entry.get("title"), entry.get("artist")
+        if not isinstance(title, str) or not isinstance(artist, str):
+            continue
+        if not title.strip() or not artist.strip() or len(title) > 200 or len(artist) > 200:
+            continue
+        if entry.get("permission_confirmed") is not True:
+            continue
+        clips = entry.get("clips")
+        if not isinstance(clips, list) or len(clips) not in (6, 7):
+            continue
+        if len(clips) == 7 and entry.get("full_track_permission") is not True:
+            continue
+        valid = True
+        for clip in clips:
+            if not isinstance(clip, str) or not clip:
+                valid = False
+                break
+            if clip.startswith("file_id:"):
+                if not clip[8:]:
+                    valid = False
+                    break
+            else:
+                p = (catalog_path().parent / clip).resolve()
+                if not p.is_relative_to(catalog_path().parent) or not p.is_file() or p.suffix.lower() != ".ogg":
+                    valid = False
+                    break
+        key = (normalize(title), normalize(artist))
+        if not valid or key in seen:
+            continue
+        seen.add(key)
+        aliases = entry.get("aliases", [])
+        if not isinstance(aliases, list):
+            aliases = []
+        out.append({"title": title, "artist": artist, "clips": clips,
+                    "aliases": [a for a in aliases if isinstance(a, str) and 0 < len(a) <= 200]})
+    return out
+
+
+def normalize(value: str) -> str:
+    value = unicodedata.normalize("NFKC", value).casefold().replace("ё", "е")
+    return " ".join(re.findall(r"[a-zа-я0-9]+", value))
+
+
+def transliterate(value: str) -> str:
+    table = dict(zip("абвгдезийклмнопрстуфхцчшщъыьэюя",
+                     ("a","b","v","g","d","e","z","i","y","k","l","m","n","o","p","r","s","t","u","f","kh","ts","ch","sh","shch","","y","","e","yu","ya")))
+    table["ж"] = "zh"
+    return "".join(table.get(c, c) for c in normalize(value))
+
+
+def matches(text: str, track: dict) -> bool:
+    guess = normalize(text)
+    if not guess or len(guess) > 200:
+        return False
+    options = [track["title"], track["artist"], *track.get("aliases", [])]
+    for option in options:
+        target = normalize(option)
+        if not target:
+            continue
+        for a, b in ((guess, target), (transliterate(guess), transliterate(target))):
+            if a and a == b:
+                return True
+            if min(len(a), len(b)) >= 5 and abs(len(a)-len(b)) <= 2:
+                if SequenceMatcher(None, a, b).ratio() >= .86:
+                    return True
+    return False
+
+
+def markup(*rows):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=label, callback_data=data) for label, data in row]
+        for row in rows
+    ])
+
+
+def pair(row):
+    return int(row["user_a"]), int(row["user_b"])
+
+
+def current(ctx, row):
+    a, b = pair(row)
+    return ctx.mm.partner(a) == b and ctx.mm.partner(b) == a
+
+
+def track_for(row):
+    return json.loads(row["question_ids"])[int(row["question_index"])]
+
+
+async def notify(ctx, row, text, buttons=None):
+    for uid in pair(row):
+        try:
+            await ctx.bot.send_message(uid, text, parse_mode="HTML", reply_markup=buttons)
+        except Exception:
+            log.warning("Music message delivery failed", exc_info=True)
+
+
+async def send_clip(ctx, row):
+    if not current(ctx, row):
+        await ctx.db.cancel_battle(int(row["id"]))
+        return
+    stage = int(row["answer_a"] or 0)
+    track = track_for(row)
+    clip = track["clips"][stage]
+    gid, rnd = int(row["id"]), int(row["question_index"])
+    seconds = f"{DURATIONS[stage]} сек." if stage < len(DURATIONS) else "Полная песня"
+    buttons = markup(
+        [("⏩ Следующий отрывок / пропуск", f"game:music:skip:{gid}:{rnd}:{stage}")],
+        [("🚪 Завершить игру", f"game:music:stop:{gid}")],
+    )
+    try:
+        for uid in pair(row):
+            if not current(ctx, row):
+                raise RuntimeError("Pair ended")
+            if clip.startswith("file_id:"):
+                media = clip[8:]
+            else:
+                path = (catalog_path().parent / clip).resolve()
+                if not path.is_relative_to(catalog_path().parent):
+                    raise ValueError("Invalid catalog path")
+                media = _file_ids.get(str(path)) or FSInputFile(path, filename="fragment.ogg")
+            sent = await ctx.bot.send_voice(
+                uid, media,
+                caption=f"🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\n"
+                        "Напиши название песни или исполнителя.",
+                reply_markup=buttons,
+            )
+            if not clip.startswith("file_id:") and sent.voice:
+                _file_ids[str(path)] = sent.voice.file_id
+    except Exception:
+        log.warning("Music fragment delivery failed", exc_info=True)
+        await ctx.db.cancel_battle(gid)
+        await notify(ctx, row, "Не удалось отправить отрывок. Игра остановлена.", K.chat_keyboard())
+
+
+async def resolve(ctx, row, winner: int | None):
+    """Call under pair lock. DB lock is also used by stop/next and cleanup."""
+    db = ctx.db
+    gid, rnd = int(row["id"]), int(row["question_index"])
+    a, b = pair(row)
+    stage = int(row["answer_a"] or 0)
+    final = rnd + 1 == ROUNDS
+    track = track_for(row)
+    async with db._number_reward_lock:
+        if not current(ctx, row):
+            return
+        cur = await db.db.execute(
+            """UPDATE battle_games SET status=?, reward_total_a=reward_total_a+?,
+               reward_total_b=reward_total_b+?, updated_at=?
+               WHERE id=? AND game_type='music' AND status='active'
+                 AND question_index=? AND answer_a=?""",
+            ("finished" if final else "round_done", int(winner == a),
+             int(winner == b), int(time.time()), gid, rnd, stage),
+        )
+        if not cur.rowcount:
+            return
+        reward = 0
+        if winner is not None:
+            reward = await db.award_game_xp(
+                winner, REWARDS[stage], source="music_game",
+                reason=f"Угадай песню · раунд {rnd+1}",
+                reference_id=f"{gid}:{rnd}", commit=False,
+            )
+        await db.db.commit()
+        new = await db.get_battle(gid)
+    if new is None:
+        return
+    sa, sb = int(new["reward_total_a"]), int(new["reward_total_b"])
+    buttons = (K.chat_keyboard() if final else markup(
+        [("🎵 Следующая песня", f"game:music:next:{gid}:{rnd}")],
+        [("🚪 Завершить игру", f"game:music:stop:{gid}")],
+    ))
+    title = html.escape(track["title"])
+    artist = html.escape(track["artist"])
+    for uid in (a, b):
+        if not current(ctx, row):
+            break
+        own, other = (sa, sb) if uid == a else (sb, sa)
+        result = ("Никто не угадал." if winner is None else
+                  f"🎉 Ты угадал первым! +{reward} 💎" if uid == winner else
+                  "Собеседник угадал первым!")
+        ending = ""
+        if final:
+            ending = "\n🏁 " + ("Ничья!" if own == other else "Ты победил!" if own > other else "Собеседник победил!")
+        try:
+            await ctx.bot.send_message(
+                uid, f"{result}\n🎵 <b>{artist} — {title}</b>\nСчёт: {own}:{other}{ending}",
+                parse_mode="HTML", reply_markup=buttons,
+            )
+        except Exception:
+            log.warning("Music result delivery failed", exc_info=True)
+    if final:
+        for uid in (a, b):
+            await db.record_game_engagement(uid, "music", matches=sa if uid == a else sb, total=ROUNDS)
+
+
+async def guess(ctx, partner: int, text: str) -> bool:
+    row = await ctx.db.game_for_pair(ctx.user_id, partner)
+    if row is None or row["game_type"] != "music" or row["status"] != "active":
+        return False
+    if not matches(text, track_for(row)):
+        return False  # ordinary chat messages continue through normal relay
+    async with lock(ctx.user_id, partner):
+        fresh = await ctx.db.get_battle(int(row["id"]))
+        if (fresh is not None and fresh["status"] == "active" and
+                fresh["question_index"] == row["question_index"] and current(ctx, fresh)):
+            await resolve(ctx, fresh, ctx.user_id)
+    return True
+
+
+async def callback(event, ctx):
+    uid = ctx.user_id
+    partner = ctx.mm.partner(uid)
+    if partner is None:
+        await ctx.ack("Сначала найди собеседника", alert=True)
+        return
+    db = ctx.db
+    parts = (event.data or "").split(":")
+    action = parts[2] if len(parts) >= 3 else ""
+    async with lock(uid, partner):
+        if action == "menu":
+            if WG.active_for_pair(uid, partner) or DD.active_for_pair(ctx.mm, uid, partner):
+                await ctx.ack("Сначала заверши текущую игру", alert=True)
+                return
+            if await db.game_for_pair(uid, partner):
+                await ctx.ack("Сначала заверши текущую игру", alert=True)
+                return
+            catalog = load_catalog()
+            if len(catalog) < ROUNDS:
+                await ctx.ack("Музыкальная база ещё не подключена", alert=True)
+                return
+            selected = random.sample(catalog, ROUNDS)
+            async with db._number_reward_lock:
+                if ctx.mm.partner(uid) != partner or ctx.mm.partner(partner) != uid:
+                    await ctx.ack("Диалог завершён", alert=True)
+                    return
+                ts = int(time.time())
+                cur = await db.db.execute(
+                    """INSERT OR IGNORE INTO battle_games
+                       (user_a,user_b,inviter_id,game_type,total_questions,question_ids,created_at,updated_at)
+                       VALUES (?,?,?,'music',?,?,?,?)""",
+                    (uid, partner, uid, ROUNDS, json.dumps(selected, ensure_ascii=False), ts, ts),
+                )
+                await db.db.commit()
+            if not cur.rowcount:
+                await ctx.ack("У вас уже есть игра", alert=True)
+                return
+            gid = int(cur.lastrowid)
+            await ctx.ack()
+            try:
+                await ctx.bot.send_message(
+                    partner, "🎵 Собеседник предлагает сыграть в «Угадай песню»!\n"
+                             "5 песен. Кто первым напишет название или исполнителя — получает кристаллы.",
+                    reply_markup=markup(
+                        [("Играть", f"game:music:yes:{gid}"), ("Не сейчас", f"game:music:no:{gid}")],
+                    ),
+                )
+            except Exception:
+                await db.cancel_battle(gid)
+                await ctx.reply("Не удалось отправить приглашение.")
+                return
+            await ctx.reply("🎵 Приглашение отправлено.", markup(
+                [("Отменить", f"game:music:stop:{gid}")],
+            ))
+            return
+        try:
+            gid = int(parts[3])
+            rnd = int(parts[4]) if len(parts) > 4 else -1
+            stage = int(parts[5]) if len(parts) > 5 else -1
+        except (IndexError, ValueError):
+            await ctx.ack("Игра не найдена", alert=True)
+            return
+        row = await db.get_battle(gid)
+        if row is None or row["game_type"] != "music" or uid not in pair(row) or not current(ctx, row):
+            await ctx.ack("Игра уже закончилась", alert=True)
+            return
+        status = row["status"]
+        if action in ("stop", "no"):
+            if status not in ("invited", "active", "round_done") or (
+                    action == "no" and (status != "invited" or uid == row["inviter_id"])):
+                await ctx.ack("Игра уже закончилась")
+                return
+            await db.cancel_battle(gid)
+            await ctx.ack()
+            await notify(ctx, row, "🎵 Игра завершена.", K.chat_keyboard())
+            return
+        if action == "yes" and status == "invited" and uid != row["inviter_id"]:
+            sql, params = ("UPDATE battle_games SET status='active',answer_a=0,answer_b=0,updated_at=? WHERE id=? AND status='invited'",
+                           (int(time.time()), gid))
+        elif action == "next" and status == "round_done" and rnd == row["question_index"]:
+            sql, params = ("UPDATE battle_games SET status='active',question_index=question_index+1,answer_a=0,answer_b=0,updated_at=? WHERE id=? AND status='round_done' AND question_index=?",
+                           (int(time.time()), gid, rnd))
+        elif action == "skip" and status == "active" and rnd == row["question_index"] and stage == row["answer_a"]:
+            bit = 1 if uid == pair(row)[0] else 2
+            votes = int(row["answer_b"] or 0) | bit
+            if votes != 3:
+                async with db._number_reward_lock:
+                    await db.db.execute(
+                        "UPDATE battle_games SET answer_b=?,updated_at=? WHERE id=? AND status='active'",
+                        (votes, int(time.time()), gid),
+                    )
+                    await db.db.commit()
+                await ctx.ack("Ждём согласия собеседника")
+                return
+            if stage + 1 >= len(track_for(row)["clips"]):
+                await ctx.ack()
+                await resolve(ctx, row, None)
+                return
+            sql, params = ("UPDATE battle_games SET answer_a=answer_a+1,answer_b=0,updated_at=? WHERE id=? AND status='active' AND question_index=? AND answer_a=?",
+                           (int(time.time()), gid, rnd, stage))
+        else:
+            await ctx.ack("Кнопка уже неактуальна")
+            return
+        async with db._number_reward_lock:
+            cur = await db.db.execute(sql, params)
+            await db.db.commit()
+            fresh = await db.get_battle(gid) if cur.rowcount else None
+        await ctx.ack()
+        if fresh is not None:
+            await send_clip(ctx, fresh)

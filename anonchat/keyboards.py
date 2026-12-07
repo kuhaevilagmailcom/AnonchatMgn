@@ -328,6 +328,7 @@ def games_keyboard(*, admin: bool = False) -> InlineKeyboardMarkup:
     _button(b, "Объясни слово", callback_data=CB_WORDS, icon="ticket", style="primary")
     _button(b, "GeoGuessr📍", callback_data=CB_GEO, icon="geo", style="success")
     _button(b, "🎲 Эмодзи-дуэли", callback_data=CB_DICE, style="primary")
+    _button(b, "🎵 Угадай песню", callback_data="game:music:menu", style="primary")
     _button(b, "Вернуться в чат", callback_data="game:return", icon="home")
     b.adjust(1)
     return b.as_markup()

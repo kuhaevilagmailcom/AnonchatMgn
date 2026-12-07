@@ -25,7 +25,17 @@ from .. import geo_runtime as GR
 from .. import live_chat
 from .. import dice_duels as DD
 
+from .. import music_game as MG
+
 router = Router(name="games")
+
+
+@router.callback_query(F.data.startswith("game:music:"))
+async def cb_music(event: CallbackQuery, ctx: Ctx) -> None:
+    if await ctx.restricted():
+        await ctx.ack("Игры недоступны", alert=True)
+        return
+    await MG.callback(event, ctx)
 
 
 async def _notify_progress(ctx: Ctx, user_id: int) -> None:

@@ -24,6 +24,7 @@ from .. import relay_state
 from .. import live_chat
 from .. import word_game as WG
 from .. import dice_duels as DD
+from .. import music_game as MG
 
 router = Router(name="chat")
 
@@ -102,6 +103,9 @@ async def relay_to_partner(
         return
 
     current_partner = mm.partner(ctx.user_id)
+    if message.text and current_partner is not None:
+        if await MG.guess(ctx, current_partner, message.text):
+            return
     # Native Telegram dice messages count as a turn in the active emoji duel.
     # Without a duel they still pass through the ordinary anonymous relay.
     if message.dice is not None:
