@@ -274,8 +274,29 @@ async def callback(event, ctx):
             if WG.active_for_pair(uid, partner) or DD.active_for_pair(ctx.mm, uid, partner):
                 await ctx.ack("Сначала заверши текущую игру", alert=True)
                 return
-            if await db.game_for_pair(uid, partner):
-                await ctx.ack("Сначала заверши текущую игру", alert=True)
+            existing = await db.game_for_pair(uid, partner)
+            if existing:
+                if existing["game_type"] != "music":
+                    await ctx.ack("Сначала заверши текущую игру", alert=True)
+                    return
+                gid = int(existing["id"])
+                status = existing["status"]
+                await ctx.ack()
+                if status == "active":
+                    await send_clip(ctx, existing)
+                elif status == "round_done":
+                    await ctx.reply("🎵 Продолжить игру?", markup(
+                        [("Следующая песня", f"game:music:next:{gid}:{existing['question_index']}")],
+                        [("Завершить", f"game:music:stop:{gid}")],
+                    ))
+                elif uid != existing["inviter_id"]:
+                    await ctx.reply("🎵 Собеседник приглашает сыграть.", markup(
+                        [("Играть", f"game:music:yes:{gid}"), ("Не сейчас", f"game:music:no:{gid}")],
+                    ))
+                else:
+                    await ctx.reply("🎵 Ожидаем согласия собеседника.", markup(
+                        [("Отменить", f"game:music:stop:{gid}")],
+                    ))
                 return
             catalog = load_catalog()
             if len(catalog) < ROUNDS:

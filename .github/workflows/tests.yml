@@ -34,6 +34,7 @@ jobs:
           - load_smoke
           - game_resilience
           - dice_duels
+          - test_music_game
           - test_nft_giveaway
           - test_nft_ticket_quantity
           - test_nft_live_edit

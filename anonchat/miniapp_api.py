@@ -550,6 +550,8 @@ class MiniAppServer:
         if row is None:
             return None
         game_type = str(row["game_type"] or "battle")
+        if game_type == "music":
+            return None  # Telegram-only game; never serialize song answers or clip IDs.
         if game_type == "numbers":
             return self._number_state_from_row(uid, row)
         if game_type == "geo":

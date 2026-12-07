@@ -318,8 +318,8 @@ async def game_watch_text(db: Database) -> str:
         game_type = str(row["game_type"] or "battle")
         total_questions = int(row["total_questions"])
         current = min(int(row["question_index"]) + 1, total_questions)
-        title = {"numbers": "Числа", "geo": "Геогусер"}.get(game_type, "Битва мнений")
-        unit = "Раунд" if game_type in {"numbers", "geo"} else "Вопрос"
+        title = {"numbers": "Числа", "geo": "Геогусер", "music": "Угадай песню"}.get(game_type, "Битва мнений")
+        unit = "Раунд" if game_type in {"numbers", "geo", "music"} else "Вопрос"
         lines.extend([
             f"<b>Игра #{row['id']} · {title} · {status_labels.get(status, status)}</b>",
             f"{unit}: <b>{current}/{total_questions}</b> · совпадений: <b>{row['matches']}</b>",
@@ -348,6 +348,8 @@ async def game_watch_text(db: Database) -> str:
                 f"Метка B: <b>{texts.esc(distance_b)}</b>",
                 f"Награды: <b>A {int(row['reward_total_a'])} 💎 · B {int(row['reward_total_b'])} 💎</b>",
             ])
+        elif game_type == "music":
+            lines.append(f"Счёт: <b>{row['reward_total_a']}:{row['reward_total_b']}</b>")
         else:
             question_ids = json.loads(str(row["question_ids"] or "[]"))
             if question_ids and int(row["question_index"]) < len(question_ids):
