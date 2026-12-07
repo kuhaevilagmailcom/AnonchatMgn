@@ -182,6 +182,8 @@ CREATE TABLE IF NOT EXISTS battle_games (
     reward_total_a INTEGER NOT NULL DEFAULT 0,
     reward_total_b INTEGER NOT NULL DEFAULT 0,
     geo_round_started_at INTEGER NOT NULL DEFAULT 0,
+    music_wrong_a INTEGER NOT NULL DEFAULT 0,
+    music_wrong_b INTEGER NOT NULL DEFAULT 0,
     created_at     INTEGER NOT NULL,
     updated_at     INTEGER NOT NULL
 );
@@ -493,6 +495,8 @@ _REPORT_MIGRATIONS: tuple[tuple[str, str], ...] = (
 )
 
 _BATTLE_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("music_wrong_a", "ALTER TABLE battle_games ADD COLUMN music_wrong_a INTEGER NOT NULL DEFAULT 0"),
+    ("music_wrong_b", "ALTER TABLE battle_games ADD COLUMN music_wrong_b INTEGER NOT NULL DEFAULT 0"),
     ("total_questions", "ALTER TABLE battle_games ADD COLUMN total_questions INTEGER NOT NULL DEFAULT 5"),
     ("reward_awarded", "ALTER TABLE battle_games ADD COLUMN reward_awarded INTEGER NOT NULL DEFAULT 0"),
     ("game_type", "ALTER TABLE battle_games ADD COLUMN game_type TEXT NOT NULL DEFAULT 'battle'"),

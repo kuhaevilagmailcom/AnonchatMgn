@@ -102,5 +102,50 @@ class MusicDatabase(unittest.IsolatedAsyncioTestCase):
                 await db.close()
 
 
+    async def test_five_wrong_attempts_each(self):
+        class Bot:
+            def __init__(self):
+                self.messages = []
+            async def send_message(self, uid, body, **kwargs):
+                self.messages.append((uid, body, kwargs))
+        class Pair:
+            def partner(self, uid):
+                return {991001: 991002, 991002: 991001}.get(uid)
+        with tempfile.TemporaryDirectory() as tmp:
+            db = await Database(Path(tmp) / "music.db").start()
+            try:
+                for uid in (991001, 991002):
+                    await db.ensure_user(uid, f"test{uid}", "Test")
+                track = {"title": "Малиновая Лада", "artist": "Test", "clips": ["file_id:dummy"] * 6}
+                now = int(time.time())
+                cur = await db.db.execute(
+                    "INSERT INTO battle_games(user_a,user_b,inviter_id,game_type,status,question_ids,answer_a,answer_b,created_at,updated_at) VALUES (?,?,?,'music','active',?,0,0,?,?)",
+                    (991001, 991002, 991001, json.dumps([track] * 5), now, now))
+                gid = cur.lastrowid
+                await db.db.commit()
+                bot = Bot()
+                def ctx(uid):
+                    return SimpleNamespace(user_id=uid, db=db, mm=Pair(), bot=bot, cfg=SimpleNamespace(
+                        miniapp_enabled=True, miniapp_url="https://example.com"))
+                for _ in range(5):
+                    self.assertTrue(await guess(ctx(991001), 991002, "ошибка"))
+                row = await db.get_battle(gid)
+                self.assertEqual(row["music_wrong_a"], 5)
+                self.assertEqual(row["status"], "active")
+                self.assertTrue(any(uid == 991002 and "Вы ещё в игре" in body for uid, body, _ in bot.messages))
+                self.assertFalse(any(uid == 991002 and track["title"] in body for uid, body, _ in bot.messages))
+                await guess(ctx(991001), 991002, track["title"])
+                self.assertEqual((await db.get_battle(gid))["status"], "active")
+                for _ in range(5):
+                    await guess(ctx(991002), 991001, "ошибка")
+                row = await db.get_battle(gid)
+                self.assertEqual(row["status"], "round_done")
+                self.assertEqual(row["music_wrong_b"], 5)
+                self.assertEqual(await db.game_xp_today(991001) + await db.game_xp_today(991002), 0)
+                self.assertTrue(any(uid == 991002 and track["title"] in body for uid, body, _ in bot.messages))
+            finally:
+                await db.close()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1079,11 +1079,23 @@ class MiniAppServer:
         except (KeyError, ValueError):
             raise _json_error(400, "Неверный раунд")
         row = await self.db.get_battle(gid)
-        if (row is None or row["game_type"] != "music" or row["status"] != "active"
-                or uid not in MG.pair(row) or not MG.current(self, row)
-                or rnd != row["question_index"] or stage != row["answer_a"]):
+        if (row is None or row["game_type"] != "music"
+                or uid not in MG.pair(row) or not MG.current(self, row)):
             raise _json_error(409, "Отрывок больше недоступен")
-        track = MG.track_for(row)
+        current_round = int(row["question_index"])
+        replay = request.query.get("replay") == "1"
+        if replay:
+            revealed = (0 <= rnd < current_round or
+                        (rnd == current_round and (row["status"] in ("round_done", "finished") or
+                         (row["status"] == "active" and MG.wrong_count(row, uid) >= MG.MAX_WRONG))))
+            if not revealed:
+                raise _json_error(409, "Песня ещё не раскрыта")
+            track = json.loads(row["question_ids"])[rnd]
+            stage = len(track["clips"]) - 1
+        else:
+            if (row["status"] != "active" or rnd != current_round or stage != row["answer_a"]):
+                raise _json_error(409, "Отрывок больше недоступен")
+            track = MG.track_for(row)
         clips = track["clips"]
         if stage < 0 or stage >= len(clips):
             raise _json_error(404, "Отрывок не найден")

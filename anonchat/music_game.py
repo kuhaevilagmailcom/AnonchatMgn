@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 DURATIONS = (1, 3, 5, 10, 15, 30)
 REWARDS = (50, 40, 30, 20, 10, 5, 5)
 ROUNDS = 5
+MAX_WRONG = 5
 _locks = weakref.WeakValueDictionary()
 _file_ids: dict[str, str] = {}
 
@@ -188,14 +189,16 @@ async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
         if player:
             keyboard = InlineKeyboardMarkup(inline_keyboard=[[player], *buttons.inline_keyboard])
             for uid in pair(row):
-                if uid == exclude_uid:
+                if uid == exclude_uid or wrong_count(row, uid) >= MAX_WRONG:
                     continue
                 if not current(ctx, row):
                     raise RuntimeError("Pair ended")
                 prefix = "Следующий отрывок готов!\n\n" if advanced else ""
-                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nНапиши название песни или исполнителя в диалоге.", reply_markup=keyboard)
+                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nНапиши название песни или исполнителя в диалоге.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
             return
         for uid in pair(row):
+            if wrong_count(row, uid) >= MAX_WRONG:
+                continue
             if not current(ctx, row):
                 raise RuntimeError("Pair ended")
             if clip.startswith("file_id:"):
@@ -218,6 +221,29 @@ async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
         log.warning("Music fragment delivery failed", exc_info=True)
         await ctx.db.cancel_battle(gid)
         await notify(ctx, row, "Не удалось отправить отрывок. Игра остановлена.", K.chat_keyboard())
+
+
+def wrong_count(row, uid):
+    return int(row["music_wrong_a"] if uid == int(row["user_a"]) else row["music_wrong_b"])
+
+
+def result_buttons(ctx, row, *, waiting=False):
+    """Only reveal audio to users allowed to know the answer."""
+    gid, rnd = int(row["id"]), int(row["question_index"])
+    buttons = []
+    cfg = getattr(ctx, "cfg", None)
+    base = str(getattr(cfg, "miniapp_url", "") or "").rstrip("/")
+    if getattr(cfg, "miniapp_enabled", False) and urlsplit(base).scheme == "https":
+        buttons.append([InlineKeyboardButton(text="🎧 Послушать песню", web_app=WebAppInfo(
+            url=f"{base}/music-player.html?g={gid}&r={rnd}&s={len(track_for(row)['clips'])-1}&replay=1"
+        ))])
+    if not waiting and rnd + 1 < ROUNDS:
+        buttons.append([InlineKeyboardButton(text="Дальше", callback_data=f"game:music:next:{gid}:{rnd}")])
+    if rnd + 1 < ROUNDS or waiting:
+        buttons.append([InlineKeyboardButton(text="Завершить игру", callback_data=f"game:music:stop:{gid}")])
+    elif not waiting:
+        buttons.extend(K.chat_keyboard().inline_keyboard)
+    return InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else K.chat_keyboard()
 
 
 async def resolve(ctx, row, winner: int | None):
@@ -253,10 +279,7 @@ async def resolve(ctx, row, winner: int | None):
     if new is None:
         return
     sa, sb = int(new["reward_total_a"]), int(new["reward_total_b"])
-    buttons = (K.chat_keyboard() if final else markup(
-        [("🎵 Следующая песня", f"game:music:next:{gid}:{rnd}")],
-        [("🚪 Завершить игру", f"game:music:stop:{gid}")],
-    ))
+    buttons = result_buttons(ctx, new)
     title = html.escape(track["title"])
     artist = html.escape(track["artist"])
     credit = ""
@@ -272,7 +295,7 @@ async def resolve(ctx, row, winner: int | None):
         if not current(ctx, row):
             break
         own, other = (sa, sb) if uid == a else (sb, sa)
-        result = ("Никто не угадал." if winner is None else
+        result = ("❌ Вы не угадали. Это был:" if winner is None else
                   f"🎉 Ты угадал первым! +{reward} 💎" if uid == winner else
                   "Собеседник угадал первым!")
         ending = ""
@@ -294,13 +317,51 @@ async def guess(ctx, partner: int, text: str) -> bool:
     row = await ctx.db.game_for_pair(ctx.user_id, partner)
     if row is None or row["game_type"] != "music" or row["status"] != "active":
         return False
-    if not matches(text, track_for(row)):
-        return False  # ordinary chat messages continue through normal relay
-    async with lock(ctx.user_id, partner):
-        fresh = await ctx.db.get_battle(int(row["id"]))
-        if (fresh is not None and fresh["status"] == "active" and
-                fresh["question_index"] == row["question_index"] and current(ctx, fresh)):
-            await resolve(ctx, fresh, ctx.user_id)
+    if not text.strip():
+        return False
+    uid, db = ctx.user_id, ctx.db
+    async with lock(uid, partner):
+        fresh = await db.get_battle(int(row["id"]))
+        if (fresh is None or fresh["status"] != "active" or
+                fresh["question_index"] != row["question_index"] or not current(ctx, fresh)):
+            return True
+        if wrong_count(fresh, uid) >= MAX_WRONG:
+            await ctx.bot.send_message(uid, "Ты уже использовал все попытки. Дождись завершения раунда.")
+            return True
+        track = track_for(fresh)
+        if matches(text, track):
+            await resolve(ctx, fresh, uid)
+            return True
+        col = "music_wrong_a" if uid == int(fresh["user_a"]) else "music_wrong_b"
+        async with db._number_reward_lock:
+            if not current(ctx, fresh):
+                return True
+            cur = await db.db.execute(
+                f"UPDATE battle_games SET {col}={col}+1,updated_at=? WHERE id=? AND status='active' AND question_index=? AND {col}<?",
+                (int(time.time()), int(fresh["id"]), int(fresh["question_index"]), MAX_WRONG),
+            )
+            await db.db.commit()
+            fresh = await db.get_battle(int(fresh["id"])) if cur.rowcount else None
+        if fresh is None:
+            return True
+        remaining = MAX_WRONG - wrong_count(fresh, uid)
+        if remaining:
+            await ctx.bot.send_message(uid, f"❌ Неверно. Осталось попыток: {remaining}/{MAX_WRONG}.")
+            return True
+        if wrong_count(fresh, partner) >= MAX_WRONG:
+            await resolve(ctx, fresh, None)
+            return True
+        await ctx.bot.send_message(
+            uid, "❌ Вы не угадали. Это был:\n"
+                 f"<b>{html.escape(track['artist'])} — {html.escape(track['title'])}</b>\n\n"
+                 "Собеседник ещё угадывает. Дождись окончания раунда.",
+            parse_mode="HTML", reply_markup=result_buttons(ctx, fresh, waiting=True),
+        )
+        if current(ctx, fresh):
+            await ctx.bot.send_message(
+                partner, "🎵 Собеседник не угадал. Вы ещё в игре!\n"
+                         f"Осталось попыток: {MAX_WRONG - wrong_count(fresh, partner)}/{MAX_WRONG}.",
+            )
     return True
 
 
@@ -319,7 +380,11 @@ async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
     a, b = pair(row)
     bit = 1 if uid == a else 2
     partner = b if uid == a else a
+    if wrong_count(row, uid) >= MAX_WRONG:
+        return "stale", stage
     previous = int(row["answer_b"] or 0)
+    if wrong_count(row, partner) >= MAX_WRONG:
+        previous |= (2 if bit == 1 else 1)
     if previous & bit:
         return "waiting", stage
     # The consent link is only valid for the second participant.
@@ -436,7 +501,7 @@ async def callback(event, ctx):
             try:
                 await ctx.bot.send_message(
                     partner, "🎵 Собеседник предлагает сыграть в «Угадай песню»!\n"
-                             "5 песен. Кто первым напишет название или исполнителя — получает кристаллы.",
+                             "5 песен, по 5 попыток в каждом раунде. Кто первым напишет название или исполнителя — получает кристаллы.",
                     reply_markup=markup(
                         [("Играть", f"game:music:yes:{gid}"), ("Не сейчас", f"game:music:no:{gid}")],
                     ),
@@ -471,10 +536,10 @@ async def callback(event, ctx):
             await notify(ctx, row, "🎵 Игра завершена.", K.chat_keyboard())
             return
         if action == "yes" and status == "invited" and uid != row["inviter_id"]:
-            sql, params = ("UPDATE battle_games SET status='active',answer_a=0,answer_b=0,updated_at=? WHERE id=? AND status='invited'",
+            sql, params = ("UPDATE battle_games SET status='active',answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,updated_at=? WHERE id=? AND status='invited'",
                            (int(time.time()), gid))
         elif action == "next" and status == "round_done" and rnd == row["question_index"]:
-            sql, params = ("UPDATE battle_games SET status='active',question_index=question_index+1,answer_a=0,answer_b=0,updated_at=? WHERE id=? AND status='round_done' AND question_index=?",
+            sql, params = ("UPDATE battle_games SET status='active',question_index=question_index+1,answer_a=0,answer_b=0,music_wrong_a=0,music_wrong_b=0,updated_at=? WHERE id=? AND status='round_done' AND question_index=?",
                            (int(time.time()), gid, rnd))
         elif action == "skip":
             result, _ = await vote_next(ctx, uid, gid, rnd, stage)
