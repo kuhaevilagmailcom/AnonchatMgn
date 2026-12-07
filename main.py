@@ -209,7 +209,7 @@ async def main() -> None:  # pragma: no cover
     music_seed = None
     try:
         music_seed = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "scripts.seed_music_catalog"
+            sys.executable, "-m", "scripts.sync_music_catalog", "--watch"
         )
     except OSError:
         log.exception("Unable to start music catalog seed")

@@ -88,7 +88,8 @@ def load_catalog() -> list[dict]:
                     "aliases": [a for a in aliases if isinstance(a, str) and 0 < len(a) <= 200],
                     "credit": str(entry.get("credit", ""))[:300],
                     "license": str(entry.get("license", ""))[:100],
-                    "source_url": str(entry.get("source_url", ""))[:500]})
+                    "source_url": str(entry.get("source_url", ""))[:500],
+                    "provider": str(entry.get("provider", ""))[:60]})
     return out
 
 
@@ -178,7 +179,7 @@ async def send_clip(ctx, row):
                 uid, media,
                 caption=f"🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\n"
                         "Напиши название песни или исполнителя.\n"
-                        "Источники и лицензии: github.com/kuhaevilagmailcom/AnonchatMgn/blob/main/assets/music/starter.json",
+                        "Источник и лицензия записи раскрываются после раунда.",
                 reply_markup=buttons,
             )
             if not clip.startswith("file_id:") and sent.voice:
@@ -233,7 +234,7 @@ async def resolve(ctx, row, winner: int | None):
         credit = "\nЗапись: " + html.escape(track["credit"])
         credit += " · " + html.escape(track.get("license", "")) + " · нарезка/перекодирование"
         license_name = track.get("license", "")
-        if license_name in ("CC BY 3.0", "CC BY 4.0"):
+        if re.fullmatch(r"CC BY (?:2\.0|2\.5|3\.0|4\.0)", license_name):
             credit += "\nhttps://creativecommons.org/licenses/by/" + license_name[-3:] + "/"
         if track.get("source_url"):
             credit += "\n" + html.escape(track["source_url"])
@@ -315,6 +316,10 @@ async def callback(event, ctx):
             if len(catalog) < ROUNDS:
                 await ctx.ack("Музыкальная база ещё не подключена", alert=True)
                 return
+            # Prefer the refreshed provider catalog over the small legacy starter pool.
+            online = [track for track in catalog if track.get("provider")]
+            if len(online) >= ROUNDS:
+                catalog = online
             groups = {}
             for track in catalog:
                 groups.setdefault(normalize(track["artist"]), []).append(track)
