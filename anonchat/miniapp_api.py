@@ -1050,6 +1050,38 @@ class MiniAppServer:
         await self.bot.download_file(tg_file.file_path, destination=target)
         return target.getvalue()
 
+    async def music_clip(self, request: web.Request) -> web.Response:
+        from . import music_game as MG
+        uid, _ = self._telegram_user(request)
+        if await self.db.is_restricted(uid):
+            raise _json_error(403, "Игра недоступна")
+        try:
+            gid, rnd, stage = (int(request.query[k]) for k in ("g", "r", "s"))
+        except (KeyError, ValueError):
+            raise _json_error(400, "Неверный раунд")
+        row = await self.db.get_battle(gid)
+        if (row is None or row["game_type"] != "music" or row["status"] != "active"
+                or uid not in MG.pair(row) or not MG.current(self, row)
+                or rnd != row["question_index"] or stage != row["answer_a"]):
+            raise _json_error(409, "Отрывок больше недоступен")
+        track = MG.track_for(row)
+        clips = track["clips"]
+        if stage < 0 or stage >= len(clips):
+            raise _json_error(404, "Отрывок не найден")
+        clip = clips[stage]
+        headers = {"Cache-Control": "private, no-store", "Content-Type": "audio/ogg"}
+        if clip.startswith("file_id:"):
+            try:
+                payload = await self._download_telegram_file(clip[8:])
+            except TelegramAPIError:
+                raise _json_error(404, "Отрывок недоступен")
+            return web.Response(body=payload, headers=headers)
+        root = MG.catalog_path().parent
+        path = (root / clip).resolve()
+        if not path.is_relative_to(root) or path.suffix.lower() != ".ogg" or not path.is_file():
+            raise _json_error(404, "Отрывок недоступен")
+        return web.FileResponse(path, headers=headers)
+
     async def chat_media(self, request: web.Request) -> web.Response:
         token = request.match_info["token"]
         try:
@@ -2778,6 +2810,7 @@ class MiniAppServer:
             raise RuntimeError(f"MINIAPP_WEB_DIR не найден: {self.web_dir}")
         app = web.Application(client_max_size=53 * 1024 * 1024, middlewares=[self.security_headers])
         app.router.add_get("/api/miniapp/health", self.health)
+        app.router.add_get("/api/miniapp/music/clip", self.music_clip)
         app.router.add_get("/api/miniapp/ws", self.websocket)
         app.router.add_get("/api/miniapp/me", self.me)
         from .wrapped import install_wrapped_routes

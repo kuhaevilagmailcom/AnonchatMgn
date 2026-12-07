@@ -14,7 +14,8 @@ import weakref
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from urllib.parse import urlsplit
 
 from . import dice_duels as DD, word_game as WG, keyboards as K
 from .music_requested import requested_keys, is_requested
@@ -169,6 +170,15 @@ async def send_clip(ctx, row):
         [("🚪 Завершить игру", f"game:music:stop:{gid}")],
     )
     try:
+        base_url = str(getattr(ctx.cfg, "miniapp_url", "") or "").rstrip("/")
+        if getattr(ctx.cfg, "miniapp_enabled", False) and urlsplit(base_url).scheme == "https":
+            player = InlineKeyboardButton(text="🎧 Слушать отрывок", web_app=WebAppInfo(url=f"{base_url}/music-player.html?g={gid}&r={rnd}&s={stage}"))
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[[player], *buttons.inline_keyboard])
+            for uid in pair(row):
+                if not current(ctx, row):
+                    raise RuntimeError("Pair ended")
+                await ctx.bot.send_message(uid, f"🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nНапиши название песни или исполнителя в диалоге.", reply_markup=keyboard)
+            return
         for uid in pair(row):
             if not current(ctx, row):
                 raise RuntimeError("Pair ended")

@@ -1,0 +1,21 @@
+const tg=window.Telegram?.WebApp;
+const qs=new URLSearchParams(location.search);
+const audio=document.querySelector('#audio');
+const play=document.querySelector('#play');
+const status=document.querySelector('#status');
+const clock=document.querySelector('#clock');
+const progress=document.querySelector('#progress');
+const close=document.querySelector('#close');
+let mediaUrl='';
+const time=s=>Number.isFinite(s)?Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'):'0:00';
+tg?.ready();
+document.querySelector('#round').textContent='Раунд '+(Number(qs.get('r'))+1)+'/5';
+close.addEventListener('click',()=>{audio.pause();tg?.close();});
+play.addEventListener('click',async()=>{if(audio.paused){try{await audio.play();}catch{status.textContent='Не удалось воспроизвести. Попробуй ещё раз.';}}else{audio.pause();}});
+audio.addEventListener('play',()=>{play.textContent='Ⅱ Пауза';status.textContent='Слушай и напиши ответ в диалоге';});
+audio.addEventListener('pause',()=>{play.textContent='▶ Слушать';});
+audio.addEventListener('ended',()=>{play.textContent='▶ Повторить';});
+function update(){clock.textContent=time(audio.currentTime)+' / '+time(audio.duration);progress.value=audio.duration>0?audio.currentTime/audio.duration:0;}
+audio.addEventListener('timeupdate',update);audio.addEventListener('loadedmetadata',update);
+window.addEventListener('pagehide',()=>{audio.pause();if(mediaUrl)URL.revokeObjectURL(mediaUrl);});
+(async()=>{try{if(!tg?.initData)throw Error('Открой плеер из сообщения бота.');const params=new URLSearchParams();for(const k of ['g','r','s']){const v=qs.get(k);if(!v||!/^\d+$/.test(v))throw Error('Неверный раунд.');params.set(k,v);}const resp=await fetch('/api/miniapp/music/clip?'+params,{headers:{'X-Telegram-Init-Data':tg.initData},cache:'no-store'});if(!resp.ok)throw Error('Отрывок недоступен. Вернись в диалог.');mediaUrl=URL.createObjectURL(await resp.blob());audio.src=mediaUrl;play.disabled=false;status.textContent='Нажми «Слушать»';}catch(e){status.textContent=e.message;}})();

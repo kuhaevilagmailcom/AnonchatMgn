@@ -4,3 +4,4 @@ aiohttp==3.14.3
 Pillow==11.3.0
 tzdata>=2025.2
 shapely==2.1.2
+yandex-music==3.2.3

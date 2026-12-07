@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 
 from scripts.build_music_catalog import build
 from anonchat.music_requested import requested_tracks, track_key, key
+from anonchat.yandex_catalog import find as find_yandex
 
 log = logging.getLogger("music-sync")
 DEST = Path("data/music").resolve()
@@ -115,12 +116,48 @@ def save(entries):
         pending.unlink(missing_ok=True)
 
 
+def index_yandex(query="", limit=25):
+    DEST.mkdir(parents=True, exist_ok=True)
+    index_path = DEST / "yandex_index.json"
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        if not isinstance(index, dict):
+            index = {}
+    except (OSError, ValueError):
+        index = {}
+    targets = requested_tracks()
+    if query:
+        targets = [t for t in targets if key(query) in key(t["artist"] + " " + t["title"])]
+    scanned = 0
+    for target in targets:
+        ident = json.dumps(track_key(target), ensure_ascii=False)
+        old = index.get(ident, {})
+        if old.get("match") or time.time() - old.get("checked_at", 0) < 86400:
+            continue
+        if scanned >= limit:
+            break
+        try:
+            match = find_yandex(target["artist"], target["title"])
+        except Exception:
+            log.warning("Yandex search unavailable; will retry next cycle", exc_info=True)
+            break
+        index[ident] = {"match": match, "checked_at": time.time()}
+        pending = index_path.with_suffix(".tmp")
+        pending.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+        pending.replace(index_path)
+        scanned += 1
+        time.sleep(.5)
+    log.info("Yandex catalog: %d found, %d checked", sum(bool(v.get("match")) for v in index.values()), len(index))
+
+
 def sync(query="", limit=150):
     if os.getenv("MUSIC_CATALOG"):
         log.info("Custom MUSIC_CATALOG: skipping auto-refresh")
         return 0
+    # Yandex search metadata is kept separately from playable, licensed clips.
+    if os.getenv("MUSIC_YANDEX_SEARCH", "true").lower() in {"1", "true", "yes"}:
+        index_yandex(query, limit)
     if not (os.getenv("MUSIC_PROVIDER_URL") or os.getenv("MUSIC_JAMENDO_CLIENT_ID")):
-        log.warning("No authorized provider configured; requested list is metadata only")
         return 0
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         log.error("FFmpeg/ffprobe missing")
