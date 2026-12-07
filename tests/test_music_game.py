@@ -180,6 +180,8 @@ class MusicDatabase(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(await guess(ctx(991001), 991002, "ошибка"))
                 row = await db.get_battle(gid)
                 self.assertEqual(row["music_wrong_a"], 5)
+                self.assertEqual(json.loads(row["music_guesses_a"]), ["ошибка"] * 5)
+                self.assertEqual(json.loads(row["music_guesses_b"]), [])
                 self.assertEqual(row["status"], "active")
                 self.assertTrue(any(uid == 991002 and "Вы ещё в игре" in body for uid, body, _ in bot.messages))
                 self.assertFalse(any(uid == 991002 and track["title"] in body for uid, body, _ in bot.messages))

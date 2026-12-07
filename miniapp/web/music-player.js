@@ -17,7 +17,7 @@ try{theme(localStorage.getItem('anon_mgn_theme'));}catch(_){}
 const headers={'X-Telegram-Init-Data':tg?.initData||''};
 if(tg?.initData)fetch('/api/miniapp/me',{headers,cache:'no-store'}).then(r=>r.ok?r.json():null).then(d=>theme(d?.user?.theme)).catch(()=>{});
 async function api(path,body){const r=await fetch('/api/miniapp/music/'+path,{headers:body?{...headers,'Content-Type':'application/json'}:headers,method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,cache:'no-store'});if(!r.ok){let msg='Действие недоступно. Попробуй ещё раз.';try{const d=await r.json();msg=d.message||d.error||msg;}catch(_){}const error=Error(msg);error.status=r.status;throw error;}return r.json();}
-function showRound(round,total=5){$('round').textContent=(round+1)+' / '+total;document.querySelectorAll('#rounds i').forEach((el,i)=>{el.classList.toggle('done',i<round);el.classList.toggle('active',i===round);});}
+function showRound(round,total=5){$('round').textContent=(round+1)+' / '+total;}
 function setPlaying(playing){const label=playing?'Пауза':audio.ended?'Повторить':'Слушать';play.setAttribute('aria-label',label);play.title=label;$('playIcon').innerHTML=playing?'<path d="M8 5h3v14H8zM14 5h3v14h-3z"/>':'<path d="m8 5 12 7-12 7z"/>';}
 function update(){const ratio=audio.duration>0?Math.min(1,audio.currentTime/audio.duration):0;$('seekFill').style.width=(ratio*100)+'%';seek.value=String(Math.round(ratio*1000));$('elapsed').textContent=time(audio.currentTime);if(Number.isFinite(audio.duration))$('total').textContent=time(Math.round(audio.duration));}
 function tick(){update();if(!audio.paused&&!audio.ended)frame=requestAnimationFrame(tick);}
@@ -60,7 +60,7 @@ function renderGuesses(s){
     if(i<5&&i<wrong){kind='wrong';text=history[i]||'Неверный ответ';icon='<path d="m7 7 10 10M17 7 7 17"/>';}
     else if(i<5&&i===wrong&&correct&&revealed){kind='correct';text=revealed.artist+' — '+revealed.title;icon='<path d="m5 12 4 4L19 6"/>';}
     else if(i<5&&i===wrong&&s.can_guess){kind='current';}
-    else if(i===5){kind=revealed?'revealed':'result-empty';text=revealed?revealed.artist+' — '+revealed.title:'';icon=revealed?'<path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3M21 16a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3"/>':'';}
+    else if(i===5){kind=revealed?'revealed':'result-empty';text=revealed?(correct?'Угадано!':revealed.artist+' — '+revealed.title):'';icon=revealed?'<path d="M9 18V5l12-2v13M9 18a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3M21 16a3 3 0 1 1-3-3c1.7 0 3 1.3 3 3"/>':'';}
     const signature=[kind,text].join('|');if(el.dataset.value===signature)return;el.dataset.value=signature;
     el.className='guess-row '+kind;el.replaceChildren();if(icon){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.innerHTML=icon;el.append(svg);}const label=document.createElement('span');label.textContent=text;el.append(label);
   });
@@ -91,6 +91,7 @@ function render(s){
   else if(finished)n=s.score===s.partner_score?'Игра завершена — ничья!':s.score>s.partner_score?'Игра завершена — вы победили!':'Игра завершена — собеседник победил.';
   notice(n);
   $('resultPanel').hidden=!s.reveal;
+  $('resultTitle').hidden=true;
   if(s.reveal){$('resultTitle').textContent=s.reveal.artist+' — '+s.reveal.title;$('resultLabel').textContent=s.outcome==='win'?'Вы угадали!':s.outcome==='loss'?'Собеседник угадал':'Вы не угадали';$('resultDetail').textContent=s.outcome==='win'?'+'+s.reward+' 💎':ended?'Счёт '+s.score+':'+s.partner_score:'Дождись завершения раунда.';}
   $('musicCard').hidden=!(s.connected&&(active||ended)&& (s.reveal||s.can_guess));
   if(finished||s.status==='cancelled')clearInterval(timer);
