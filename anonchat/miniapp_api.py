@@ -1113,7 +1113,13 @@ class MiniAppServer:
             await MG.callback(SimpleNamespace(data=callback), ctx)
         else:
             raise _json_error(400, "Неизвестное действие")
-        fresh = await self._music_row(uid, gid)
+        fresh = await self.db.get_battle(gid)
+        if fresh is None:
+            ended = MG.public_state(self, row, uid)
+            ended.update(status="cancelled", can_guess=False, can_advance=False,
+                         can_next_round=False, reveal=None, outcome=None, reward=0)
+            return web.json_response({"state": ended, "message": "Игра завершена"},
+                                     headers={"Cache-Control": "no-store"})
         return web.json_response({"state": MG.public_state(self, fresh, uid),
                                   "message": messages[-1] if messages else ""},
                                  headers={"Cache-Control": "no-store"})

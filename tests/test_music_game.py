@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from anonchat.db import Database
-from anonchat.music_game import guess, vote_next, lock
+from anonchat.music_game import guess, vote_next, lock, public_state
 
 from anonchat.music_game import matches, normalize, transliterate
 
@@ -29,6 +29,28 @@ class MusicAnswers(unittest.TestCase):
             self.assertTrue(matches(value, track), value)
         for value in ("макан", "MACAN", "макан асфальт 9", "ASPHALT 9", "MACAN кино", "Другой артист - ASPHALT 8"):
             self.assertFalse(matches(value, track), value)
+
+    def test_public_state_hides_answer_until_revealed(self):
+        class Pair:
+            def partner(self, uid):
+                return {1: 2, 2: 1}.get(uid)
+        ctx = SimpleNamespace(mm=Pair())
+        track = {"artist": "MACAN", "title": "ASPHALT 8", "clips": ["secret"] * 6}
+        row = {"id": 8, "user_a": 1, "user_b": 2, "question_index": 0,
+               "status": "active", "question_ids": json.dumps([track] * 5),
+               "answer_a": 0, "answer_b": 1, "music_wrong_a": 5,
+               "music_wrong_b": 2, "music_winner_id": 0, "music_round_reward": 0,
+               "reward_total_a": 0, "reward_total_b": 0}
+        a, b = public_state(ctx, row, 1), public_state(ctx, row, 2)
+        self.assertEqual(a["reveal"]["title"], "ASPHALT 8")
+        self.assertFalse(a["can_guess"])
+        self.assertIsNone(b["reveal"])
+        self.assertTrue(b["can_guess"])
+        self.assertTrue(b["partner_requested"])
+        self.assertNotIn("secret", json.dumps(b))
+        row.update(status="round_done", music_winner_id=2, music_round_reward=50)
+        self.assertEqual(public_state(ctx, row, 2)["reward"], 50)
+        self.assertTrue(public_state(ctx, row, 1)["can_next_round"])
 
     def test_normalization(self):
         self.assertEqual(normalize(" Ёлка!!! "), "елка")
