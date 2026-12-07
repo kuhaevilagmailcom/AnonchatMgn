@@ -734,14 +734,6 @@ class MiniAppServer:
         if len(text) > int(self.cfg.max_message_len):
             raise _json_error(400, f"Максимум {self.cfg.max_message_len} символов")
         partner = self.mm.partner(uid)
-        if partner is not None:
-            from . import music_game as MG
-            from types import SimpleNamespace
-            if await self.db.is_restricted(uid):
-                raise _json_error(403, "Чат недоступен")
-            ctx = SimpleNamespace(user_id=uid, db=self.db, mm=self.mm, bot=self.bot, cfg=self.cfg)
-            if await MG.guess(ctx, partner, text):
-                return web.json_response({"ok": True, "latest": live_chat.latest_seq(uid)})
         if partner is not None and WG.explainer_used_secret(uid, partner, text):
             raise _json_error(400, "Не пиши само слово. Объясни его другими словами")
         partner, sent_count = await self._chat_guard(uid)
@@ -1119,7 +1111,18 @@ class MiniAppServer:
         ctx = SimpleNamespace(user_id=uid, db=self.db, mm=self.mm, bot=self.bot,
                               cfg=self.cfg, ack=ack, reply=reply)
         if action == "guess":
-            raise _json_error(400, "Пиши ответ в обычный чат")
+            answer = data.get("answer", "")
+            if not isinstance(answer, str) or not answer.strip() or len(answer) > 200:
+                raise _json_error(400, "Введите название песни")
+            before = MG.wrong_count(row, uid)
+            if not await MG.guess(ctx, partner, answer, expected_game=gid, expected_round=rnd):
+                raise _json_error(409, "Раунд завершён")
+            fresh = await self._music_row(uid, gid)
+            if fresh["question_index"] == rnd:
+                if MG.wrong_count(fresh, uid) > before:
+                    messages.append("Неверно")
+                elif fresh["music_winner_id"] == uid:
+                    messages.append("Правильно!")
         elif action in ("skip", "next", "stop"):
             callback = f"game:music:{action}:{gid}:{rnd}:{stage}"
             await MG.callback(SimpleNamespace(data=callback), ctx)

@@ -3,8 +3,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000"><meta name="color-scheme" content="dark">
 <title>Угадай песню · АНОН МГН</title><link rel="icon" href="/assets/anon-mgn-logo.png">
-<link rel="stylesheet" href="/styles.css?v=54"><link rel="stylesheet" href="/music-player.css?v=10">
-<script src="https://telegram.org/js/telegram-web-app.js"></script><script defer src="/music-player.js?v=10"></script>
+<link rel="stylesheet" href="/styles.css?v=54"><link rel="stylesheet" href="/music-player.css?v=11">
+<script src="https://telegram.org/js/telegram-web-app.js"></script><script defer src="/music-player.js?v=11"></script>
 </head><body data-theme="pink" class="music-body">
 <main class="music-shell">
 <header class="music-header">
@@ -35,9 +35,10 @@
 </div>
 <p class="music-hint" id="status" role="status">Загружаем отрывок…</p>
 <section class="duel-result" id="resultPanel" hidden><small id="resultLabel">Ответ</small><strong id="resultTitle"></strong><p id="resultDetail"></p></section>
+<p class="music-chat-hint" id="chatHint" hidden>Угадывай здесь. В обычном чате можно общаться с собеседником.</p>
 <div class="music-bottom">
-<p class="music-chat-hint" id="chatHint" hidden>Пиши догадки в чат. Кто первым угадает — победил.</p>
-<div class="duel-controls" id="controls" hidden><button type="button" class="music-action" id="nextClip">Пропустить</button><button class="music-action" id="nextTrack" hidden>Дальше</button></div>
+<section class="duel-answer" id="answerPanel" hidden><form id="answerForm"><label for="answer" class="sr-only">Ваш ответ</label><div class="duel-input"><input id="answer" placeholder="Название песни" maxlength="200" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="trackSuggestions"><button type="button" class="music-help" id="answerHelp" aria-label="Как отвечать" title="Как отвечать"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1-1.5 2.4M12 17h.01"/></svg></button></div><div class="track-suggestions" id="trackSuggestions" role="listbox" aria-label="Найденные песни" hidden></div></form></section>
+<div class="duel-controls" id="controls" hidden><button type="button" class="music-action" id="nextClip">Пропустить</button><button type="submit" form="answerForm" class="music-action music-submit" id="submitAnswer" hidden>Ответить</button><button class="music-action" id="nextTrack" hidden>Дальше</button></div>
 </div>
 
 </section>

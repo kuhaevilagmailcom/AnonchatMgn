@@ -30,7 +30,7 @@ ROUNDS = 5
 MAX_WRONG = 5
 ANSWER_RULES = (
     "📝 <b>Как отвечать?</b>\n"
-    "Пиши догадки прямо в обычный чат. Исполнитель и название песни или просто название.\n\n"
+    "Угадывай песню только в Mini App. В обычном чате можно свободно общаться с собеседником — сообщения не расходуют попытки.\n\nВведи исполнителя и название песни или просто название.\n\n"
     "<b>Например:</b>\n"
     "макан - асфальт 8\n"
     "МАКАН ASPHALT 8\n"
@@ -286,7 +286,7 @@ async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
                 if not current(ctx, row):
                     raise RuntimeError("Pair ended")
                 prefix = "Следующий отрывок готов!\n\n" if advanced else ""
-                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nПиши ответы прямо в чат.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
+                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nУгадывай в Mini App. В чате можно свободно общаться.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
             return
         for uid in pair(row):
             if wrong_count(row, uid) >= MAX_WRONG:
@@ -303,7 +303,7 @@ async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
             sent = await ctx.bot.send_voice(
                 uid, media,
                 caption=f"🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\n"
-                        "Напиши исполнителя и название песни или просто название.\n"
+                        "Угадывай песню в Mini App. В чате можно общаться.\n"
                         "Источник и лицензия записи раскрываются после раунда.",
                 reply_markup=buttons,
             )
@@ -586,6 +586,9 @@ async def callback(event, ctx):
                     await ctx.reply("🎵 Ожидаем согласия собеседника.\n\n" + ANSWER_RULES, markup(
                         [("Отменить", f"game:music:stop:{gid}")],
                     ))
+                return
+            if not getattr(ctx.cfg, 'miniapp_enabled', False) or urlsplit(str(getattr(ctx.cfg, 'miniapp_url', '') or '')).scheme != 'https':
+                await ctx.ack('Mini App недоступен. Попробуй позже.', alert=True)
                 return
             catalog = load_catalog()
             if len(catalog) < ROUNDS:
