@@ -1,5 +1,6 @@
 """Yandex Music search adapter. Anonymous search; no subscription bypass."""
 from functools import lru_cache
+from pathlib import Path
 
 from .music_requested import key, track_key
 
@@ -29,3 +30,20 @@ def find(artist, title):
                 "source_url": url, "duration_ms": track.duration_ms,
                 "preview_duration_ms": track.preview_duration_ms}
     return None
+
+
+def download_public_preview(track_id, destination):
+    """Use only the anonymous client's MP3 preview; never authenticate or decrypt."""
+    tracks = client().tracks([str(track_id)], timeout=15)
+    if not tracks:
+        raise ValueError("Track unavailable")
+    track = tracks[0]
+    infos = track.get_download_info(timeout=15) or []
+    choices = sorted((i for i in infos if i.codec == "mp3" and i.bitrate_in_kbps),
+                     key=lambda i: i.bitrate_in_kbps)
+    if not choices:
+        raise ValueError("No accessible MP3 preview")
+    track.download(str(destination), codec="mp3",
+                   bitrate_in_kbps=choices[0].bitrate_in_kbps, timeout=20)
+    if Path(destination).stat().st_size > 2 * 1024 * 1024:
+        raise ValueError("Unexpected preview size")

@@ -63,6 +63,8 @@ def load_catalog() -> list[dict]:
             continue
         if entry.get("permission_confirmed") is not True:
             continue
+        if entry.get("provider") == "yandex_preview" and os.getenv("MUSIC_YANDEX_PREVIEWS", "true").lower() not in {"1", "true", "yes"}:
+            continue
         clips = entry.get("clips")
         if not isinstance(clips, list) or len(clips) not in (6, 7):
             continue
@@ -328,7 +330,7 @@ async def callback(event, ctx):
                 return
             catalog = load_catalog()
             if len(catalog) < ROUNDS:
-                await ctx.ack("Музыкальная база ещё не подключена", alert=True)
+                await ctx.ack(f"Готовых треков: {len(catalog)}/{ROUNDS}. Для запуска нужно 5.", alert=True)
                 return
             groups = {}
             for track in catalog:

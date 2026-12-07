@@ -7,6 +7,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -15,7 +16,7 @@ from urllib.request import Request, urlopen
 
 from scripts.build_music_catalog import build
 from anonchat.music_requested import requested_tracks, track_key, key
-from anonchat.yandex_catalog import find as find_yandex
+from anonchat.yandex_catalog import find as find_yandex, download_public_preview
 
 log = logging.getLogger("music-sync")
 DEST = Path("data/music").resolve()
@@ -126,6 +127,8 @@ def index_yandex(query="", limit=25):
     except (OSError, ValueError):
         index = {}
     targets = requested_tracks()
+    # Start with widely known TikTok and chart tracks, then the remaining lists.
+    targets.sort(key=lambda t: 0 if 'tiktok_2' in t['categories'] else 1 if 'tiktok_1' in t['categories'] else 2 if 'charts_2023_2024' in t['categories'] else 3)
     if query:
         targets = [t for t in targets if key(query) in key(t["artist"] + " " + t["title"])]
     scanned = 0
@@ -150,15 +153,94 @@ def index_yandex(query="", limit=25):
     log.info("Yandex catalog: %d found, %d checked", sum(bool(v.get("match")) for v in index.values()), len(index))
 
 
+def sync_yandex_previews(query="", limit=25):
+    """Prepare public previews only, based on the operator's stated authorization."""
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        log.error("FFmpeg/ffprobe missing; cannot prepare previews")
+        return 0
+    try:
+        index = json.loads((DEST / "yandex_index.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    if not isinstance(index, dict):
+        return 0
+    records = existing()
+    ready = {track_key(r) for r in records
+             if isinstance(r, dict) and isinstance(r.get("artist"), str)
+             and isinstance(r.get("title"), str) and r.get("permission_confirmed") is True
+             and isinstance(r.get("clips"), list) and len(r["clips"]) in (6, 7)
+             and all(isinstance(c, str) and (c.startswith("file_id:") or (DEST / c).is_file())
+                     for c in r["clips"])}
+    count = attempted = 0
+    with tempfile.TemporaryDirectory(prefix="yandex-previews-") as tmp:
+        work = Path(tmp)
+        for ident, entry in index.items():
+            track = entry.get("match")
+            if not track or track_key(track) in ready:
+                continue
+            if query and key(query) not in key(track["artist"] + " " + track["title"]):
+                continue
+            if time.time() - entry.get("preview_failed_at", 0) < 86400:
+                continue
+            if attempted >= limit:
+                break
+            attempted += 1
+            source = work / f"{attempted}.mp3"
+            stage = work / f"prepared-{attempted}"
+            try:
+                download_public_preview(track["yandex_id"], source)
+                duration = float(subprocess.check_output(
+                    ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                     "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
+                    text=True, timeout=15))
+                # Reject full-length audio and unavailable/short previews.
+                if not 29.0 <= duration <= 31.0:
+                    raise ValueError(f"Not a 30-second preview: {duration}")
+                manifest = work / "one.json"
+                manifest.write_text(json.dumps([{
+                    **track, "source": str(source), "permission_confirmed": True,
+                    "full_track_permission": False, "preview_only": True,
+                    "credit": track["artist"],
+                    "license": "Превью Яндекс Музыки; разрешение заявлено владельцем проекта",
+                }], ensure_ascii=False), encoding="utf-8")
+                build(manifest, stage)
+                result = json.loads((stage / "catalog.json").read_text(encoding="utf-8"))[0]
+                result.update(provider="yandex_preview", provider_id="yandex:" + track["yandex_id"])
+                for clip in result["clips"]:
+                    shutil.copyfile(stage / clip, DEST / clip)
+                records = [r for r in records if track_key(r) != track_key(track)]
+                records.append(result)
+                save(records)
+                ready.add(track_key(track))
+                count += 1
+                entry.pop("preview_failed_at", None)
+                log.info("Preview ready: %s — %s", track["artist"], track["title"])
+            except Exception:
+                entry["preview_failed_at"] = time.time()
+                log.warning("Preview unavailable for %s — %s", track["artist"], track["title"], exc_info=True)
+            finally:
+                source.unlink(missing_ok=True)
+                shutil.rmtree(stage, ignore_errors=True)
+            pending = DEST / "yandex_index.tmp"
+            pending.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+            pending.replace(DEST / "yandex_index.json")
+            time.sleep(.5)
+    log.info("Yandex previews: %d new; %d playable requested tracks", count, len(ready))
+    return count
+
+
 def sync(query="", limit=150):
     if os.getenv("MUSIC_CATALOG"):
         log.info("Custom MUSIC_CATALOG: skipping auto-refresh")
         return 0
-    # Yandex search metadata is kept separately from playable, licensed clips.
+    # Search and anonymous preview import can be disabled independently.
+    yandex_count = 0
     if os.getenv("MUSIC_YANDEX_SEARCH", "true").lower() in {"1", "true", "yes"}:
         index_yandex(query, limit)
+        if os.getenv("MUSIC_YANDEX_PREVIEWS", "true").lower() in {"1", "true", "yes"}:
+            yandex_count = sync_yandex_previews(query, limit)
     if not (os.getenv("MUSIC_PROVIDER_URL") or os.getenv("MUSIC_JAMENDO_CLIENT_ID")):
-        return 0
+        return yandex_count
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         log.error("FFmpeg/ffprobe missing")
         return 0
@@ -242,7 +324,7 @@ def sync(query="", limit=150):
                 log.warning("Skipped unavailable recording", exc_info=True)
             time.sleep(.2)
     log.info("Music refresh: %d new recordings, %d total", count, len(records))
-    return count
+    return count + yandex_count
 
 
 if __name__ == "__main__":

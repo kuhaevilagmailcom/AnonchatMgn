@@ -29,14 +29,17 @@ def build(manifest, dest):
         duration = float(subprocess.check_output(
             ["ffprobe", "-v", "error", "-show_entries", "format=duration",
              "-of", "default=noprint_wrappers=1:nokey=1", str(source)], text=True))
-        if duration < 30:
+        preview = item.get("preview_only") is True
+        if preview and not 29.0 <= duration <= 31.0:
+            raise ValueError(f"Expected a 30-second preview: {source}")
+        if not preview and duration < 30:
             raise ValueError(f"Track must be at least 30 seconds: {source}")
         digest = hashlib.sha256()
         with source.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
         slug = digest.hexdigest()[:24]
-        full = item.get("full_track_permission") is True
+        full = item.get("full_track_permission") is True and not preview
         lengths = (*DURATIONS, None) if full else DURATIONS
         clips = []
         for length in lengths:
@@ -50,7 +53,7 @@ def build(manifest, dest):
                 if length is not None:
                     cmd += ["-t", str(length)]
                 cmd += ["-c:a", "libopus", "-b:a", "48k", "-ac", "1", str(temporary)]
-                subprocess.run(cmd, check=True)
+                subprocess.run(cmd, check=True, timeout=60)
                 temporary.replace(target)
             finally:
                 temporary.unlink(missing_ok=True)
