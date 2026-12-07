@@ -50,7 +50,7 @@ class MusicAnswers(unittest.TestCase):
         self.assertEqual(b["guesses"], ["секрет собеседника"])
         self.assertNotIn("секрет собеседника", json.dumps(a, ensure_ascii=False))
         self.assertTrue(b["can_guess"])
-        self.assertTrue(b["partner_requested"])
+        self.assertFalse(b["partner_requested"])
         self.assertNotIn("secret", json.dumps(b))
         row.update(status="round_done", music_winner_id=2, music_round_reward=50)
         self.assertEqual(public_state(ctx, row, 2)["reward"], 50)
@@ -109,7 +109,7 @@ class MusicDatabase(unittest.IsolatedAsyncioTestCase):
                 await db.close()
 
 
-    async def test_next_request_once_and_player_acceptance(self):
+    async def test_skip_immediately_advances_both_and_ignores_stale_buttons(self):
         class Bot:
             def __init__(self):
                 self.messages = []
@@ -133,19 +133,18 @@ class MusicDatabase(unittest.IsolatedAsyncioTestCase):
                 ctx = SimpleNamespace(db=db, mm=Pair(), bot=Bot(), cfg=SimpleNamespace(
                     miniapp_enabled=True, miniapp_url="https://example.com"))
                 async with lock(991001, 991002):
-                    self.assertEqual(await vote_next(ctx, 991001, gid, 0, 0), ("waiting", 0))
-                    self.assertEqual(await vote_next(ctx, 991001, gid, 0, 0), ("waiting", 0))
-                    self.assertEqual(len(ctx.bot.messages), 1)
-                    uid, body, kwargs = ctx.bot.messages[0]
-                    self.assertEqual(uid, 991002)
-                    self.assertIn("Собеседник хочет следующий отрывок", body)
-                    self.assertIn("&next=1", kwargs["reply_markup"].inline_keyboard[0][0].web_app.url)
-                    self.assertEqual(await vote_next(ctx, 991002, gid, 0, 0, from_player=True), ("advanced", 1))
+                    self.assertEqual(await vote_next(ctx, 991001, gid, 0, 0), ("advanced", 1))
+                    self.assertEqual(await vote_next(ctx, 991001, gid, 0, 0), ("stale", 0))
+                    self.assertEqual(len(ctx.bot.messages), 2)
+                    self.assertEqual({m[0] for m in ctx.bot.messages}, {991001, 991002})
+                    self.assertTrue(all("3 сек." in m[1] for m in ctx.bot.messages))
                     self.assertEqual(await vote_next(ctx, 991002, gid, 0, 0, from_player=True), ("advanced", 1))
                     self.assertEqual(len(ctx.bot.messages), 2)
-                    self.assertEqual(ctx.bot.messages[-1][0], 991001)
+                    self.assertEqual(await vote_next(ctx, 991002, gid, 0, 1), ("advanced", 2))
+                    self.assertEqual(len(ctx.bot.messages), 4)
+                    self.assertTrue(all("5 сек." in m[1] for m in ctx.bot.messages[-2:]))
                 row = await db.get_battle(gid)
-                self.assertEqual(row["answer_a"], 1)
+                self.assertEqual(row["answer_a"], 2)
                 self.assertEqual(row["answer_b"], 0)
             finally:
                 await db.close()

@@ -95,16 +95,13 @@ function render(s){
   const finished=s.status==='finished';
   $('answerPanel').hidden=!s.can_guess;$('controls').hidden=!(s.connected&&(active||s.can_next_round));
   $('nextClip').hidden=!s.can_advance;$('nextTrack').hidden=!s.can_next_round;
-  $('stopGame').hidden=!(active||s.can_next_round);
-  $('nextClip').textContent=s.partner_requested?(s.last_clip?'Пропустить трек':'Следующий отрывок'):s.requested&&s.partner_attempts>0?'Ожидание…':s.last_clip?'Пропустить трек':'Пропустить';
-  $('nextClip').disabled=busy||(s.requested&&!s.partner_requested&&s.partner_attempts>0);
+  $('nextClip').textContent=s.last_clip?'Пропустить трек':'Пропустить';
+  $('nextClip').disabled=busy||!s.can_advance;
   $('nextTrack').disabled=busy;$('answer').disabled=busy;syncAnswerButton();
   let n='';
   if(s.status==='cancelled')n='Игра завершена.';
   else if(!s.connected&&!finished)n='Собеседник вышел из диалога.';
   else if(active&&s.partner_attempts===0&&s.attempts>0)n='Собеседник не угадал. Вы ещё в игре!';
-  else if(active&&s.partner_requested)n=s.last_clip?'Собеседник хочет пропустить трек.':'Собеседник хочет следующий отрывок.';
-  else if(active&&s.requested)n='Запрос отправлен. Ждём согласия собеседника.';
   else if(active&&s.attempts===0)n='Попытки закончились. Собеседник ещё угадывает.';
   else if(finished)n=s.score===s.partner_score?'Игра завершена — ничья!':s.score>s.partner_score?'Игра завершена — вы победили!':'Игра завершена — собеседник победил.';
   notice(n);
@@ -120,16 +117,14 @@ async function action(kind,answer){if(!state||busy||closed)return;closeSuggestio
 $('answerForm').addEventListener('submit',e=>{e.preventDefault();if(!state?.can_guess||busy)return;const value=answerInput.value.trim();if(!value)return;const item=!suggestions.hidden?suggestionItems[suggestionCursor]:null;action('guess',item?item.artist+' — '+item.title:value);});
 $('nextClip').addEventListener('click',()=>action('skip'));
 $('nextTrack').addEventListener('click',()=>action('next'));
-$('stopGame').addEventListener('click',()=>{if(confirm('Завершить игру?'))action('stop');});
 function shutdown(){closeSuggestions();closed=true;clearInterval(timer);cancelAnimationFrame(frame);clearMedia();}
 function close(){shutdown();haptic();tg?.close();}
-$('close').addEventListener('click',close);$('closeTop').addEventListener('click',close);
+$('closeTop').addEventListener('click',close);
 window.addEventListener('pagehide',shutdown);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refresh();});
 (async()=>{try{
  if(!tg?.initData)throw Error('Открой игру из сообщения бота.');
  if(!Number.isInteger(g)||g<=0||!Number.isInteger(initialRound)||initialRound<0||!Number.isInteger(initialStage)||initialStage<0)throw Error('Неверная игра.');
  if(replayOnly){showRound(initialRound);$('guessArea').hidden=true;document.querySelector('.music-opponent').hidden=true;await loadClip(initialRound,initialStage,true);return;}
- if(qs.get('next')==='1'){try{await api('next',{g,r:initialRound,s:initialStage});}catch(_){}}
  await refresh();if(!state||!['finished','cancelled'].includes(state.status))timer=setInterval(refresh,1500);
 }catch(e){status.textContent=e.message;}})();
