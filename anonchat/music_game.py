@@ -373,6 +373,8 @@ async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
             or uid not in pair(row) or not current(ctx, row)
             or rnd != row["question_index"]):
         return "stale", stage
+    if wrong_count(row, uid) >= MAX_WRONG:
+        return "stale", stage
     if row["answer_a"] != stage:
         if from_player and row["answer_a"] == stage + 1:
             return "advanced", stage + 1
@@ -380,12 +382,10 @@ async def vote_next(ctx, uid, gid, rnd, stage, *, from_player=False):
     a, b = pair(row)
     bit = 1 if uid == a else 2
     partner = b if uid == a else a
-    if wrong_count(row, uid) >= MAX_WRONG:
-        return "stale", stage
     previous = int(row["answer_b"] or 0)
     if wrong_count(row, partner) >= MAX_WRONG:
         previous |= (2 if bit == 1 else 1)
-    if previous & bit:
+    if previous & bit and previous != 3:
         return "waiting", stage
     # The consent link is only valid for the second participant.
     if from_player and (not previous or stage + 1 >= len(track_for(row)["clips"])):
