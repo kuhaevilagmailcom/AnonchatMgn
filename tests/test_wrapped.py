@@ -67,7 +67,7 @@ class WrappedTests(unittest.TestCase):
 
         for nft_active in (False, True):
             with patch("anonchat.keyboards.wrapped_available", return_value=True):
-                keyboard = K.menu_keyboard("free", nft_active=nft_active, poll_active=True, admin=True)
+                keyboard = K.menu_keyboard("free", nft_active=nft_active, poll_active=True, admin=True, wrapped_seen=False)
                 rows = keyboard.inline_keyboard
                 self.assertEqual([b.text for b in rows[0]], ["Начать общение"])
                 self.assertEqual([b.text for b in rows[1]], ["Итоги года"])
@@ -79,7 +79,25 @@ class WrappedTests(unittest.TestCase):
                 for status in ("paired", "queued"):
                     self.assertFalse(any(b.text == "Итоги года" for row in K.menu_keyboard(status).inline_keyboard for b in row))
             with patch("anonchat.keyboards.wrapped_available", return_value=False):
-                self.assertFalse(any(b.text == "Итоги года" for row in K.menu_keyboard("free", nft_active=nft_active).inline_keyboard for b in row))
+                self.assertFalse(any(b.text == "Итоги года" for row in K.menu_keyboard("free", nft_active=nft_active, wrapped_seen=False).inline_keyboard for b in row))
+
+    def test_one_view_per_account_and_year(self):
+        import tempfile
+        from anonchat.db import Database
+        async def run():
+            with tempfile.TemporaryDirectory() as tmp:
+                db = await Database(Path(tmp) / "wrapped.db").start()
+                try:
+                    self.assertFalse(await db.wrapped_seen(11))
+                    claims = await asyncio.gather(db.claim_wrapped(11), db.claim_wrapped(11))
+                    self.assertEqual(sorted(claims), [False, True])
+                    self.assertTrue(await db.wrapped_seen(11))
+                    self.assertFalse(await db.wrapped_seen(12))
+                    self.assertTrue(await db.claim_wrapped(12))
+                    self.assertTrue(await db.claim_wrapped(11, 2027))
+                finally:
+                    await db.close()
+        asyncio.run(run())
 
     def test_png(self):
         data = story_png(self.values, Path("miniapp/web/stats/assets/fonts/Bounded.ttf"))

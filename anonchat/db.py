@@ -70,6 +70,13 @@ CREATE TABLE IF NOT EXISTS users (
     profile_deleted  INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS wrapped_views (
+    user_id INTEGER NOT NULL,
+    year INTEGER NOT NULL,
+    opened_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, year)
+);
+
 CREATE TABLE IF NOT EXISTS matches (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at INTEGER NOT NULL,
@@ -1430,6 +1437,21 @@ class Database:
         row = await self.get_user(user_id)
         assert row is not None
         return row
+
+    async def wrapped_seen(self, user_id: int, year: int = 2026) -> bool:
+        return bool(await self._fetchone(
+            "SELECT 1 FROM wrapped_views WHERE user_id=? AND year=?",
+            (int(user_id), int(year)),
+        ))
+
+    async def claim_wrapped(self, user_id: int, year: int = 2026) -> bool:
+        async with self._number_reward_lock:
+            cur = await self.db.execute(
+                "INSERT OR IGNORE INTO wrapped_views(user_id,year,opened_at) VALUES(?,?,?)",
+                (int(user_id), int(year), int(time.time())),
+            )
+            await self.db.commit()
+            return cur.rowcount == 1
 
     async def get_user(self, user_id: int) -> aiosqlite.Row | None:
         return await self._fetchone("SELECT * FROM users WHERE user_id = ?", (user_id,))
@@ -4576,6 +4598,7 @@ class Database:
         else:
             await self.db.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
 
+        await self.db.execute("DELETE FROM wrapped_views WHERE user_id=?", (user_id,))
         # Служебные данные игр не являются модерационными доказательствами и не должны
         # переживать удаление профиля.
         await self.db.execute(

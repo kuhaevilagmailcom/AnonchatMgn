@@ -10,7 +10,7 @@
     let data;
     try { data = await request('/api/miniapp/wrapped'); } catch (_) { return; }
     if (!data?.available || !data.stats) {
-      if(tg.initDataUnsafe?.start_param==='wrapped2026')toast?.('Итоги года пока недоступны');
+      if(tg.initDataUnsafe?.start_param==='wrapped2026')toast?.(data?.seen?'Вы уже посмотрели итоги года':'Итоги года пока недоступны');
       return;
     }
     const fmt = n => new Intl.NumberFormat('ru-RU').format(Math.max(0,Number(n)||0));
@@ -157,8 +157,17 @@
       document.body.style.overflow=prevOverflow;if(app)app.inert=originalInert;
       focusBefore?.focus?.();
     }
-    function open(){
-      if(!overlay.hidden)return;
+    let opened=false,opening=false;
+    async function open(){
+      if(opened||opening||!overlay.hidden)return;
+      opening=true;
+      entry.disabled=true;
+      try{
+        const result=await request('/api/miniapp/wrapped/open',{method:'POST',body:'{}'});
+        if(!result?.opened){opened=true;entry.remove();toast?.('Вы уже посмотрели итоги года');return;}
+        opened=true;entry.remove();
+      }catch(_){entry.disabled=false;toast?.('Не удалось открыть итоги. Попробуй ещё раз.');return;}
+      finally{opening=false;}
       focusBefore=document.activeElement;prevOverflow=document.body.style.overflow;
       if(app){originalInert=app.inert;app.inert=true;}
       document.body.style.overflow='hidden';overlay.hidden=false;held=false;render(0);
@@ -209,6 +218,6 @@
     body.addEventListener('lostpointercapture',()=>{gesture=null;held=false;});
     overlay.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}else if(e.key==='ArrowRight'){e.preventDefault();move(1);}else if(e.key==='ArrowLeft'){e.preventDefault();move(-1);}else if(e.key==='Tab'){const items=[...overlay.querySelectorAll('button:not([disabled]):not([hidden]),a:not([hidden])')];if(e.shiftKey&&document.activeElement===items[0]){e.preventDefault();items.at(-1)?.focus();}else if(!e.shiftKey&&document.activeElement===items.at(-1)){e.preventDefault();items[0]?.focus();}}});
     window.closeAnonWrapped=()=>{if(overlay.hidden)return false;close();return true;};
-    entry.onclick=open;if(autoOpen())open();
+    entry.onclick=open;if(autoOpen())await open();
   };
 })();

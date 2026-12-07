@@ -32,3 +32,5 @@
 .track-option{display:block;width:100%;min-height:37px;padding:9px 11px;border:0;border-radius:11px;color:var(--muted);background:transparent;text-align:left;font-size:13px;font-weight:700;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:background .12s var(--ease),color .12s var(--ease)}
 .track-option:hover,.track-option[aria-selected="true"]{background:var(--accent);color:var(--bg)}
 @media(max-width:350px){.music-bottom{gap:7px;grid-template-columns:minmax(0,1fr) 98px}.duel-input input{font-size:12px;padding-left:10px}.music-help{width:30px}.music-action{font-size:11px;padding:7px}}
+
+.music-body{touch-action:manipulation}.music-bottom{grid-template-columns:1fr;gap:8px}.music-chat-hint{margin:0;text-align:center;color:var(--muted);font-size:12px;line-height:1.4}.music-bottom .music-action{width:100%;max-width:none}

@@ -178,9 +178,25 @@ def story_png(values, font_path):
 def install_wrapped_routes(app, server):
     async def get_recap(request):
         uid, _, row = await server._auth(request)
-        values = await recap(server, uid, row)
+        seen = await server.db.wrapped_seen(uid, YEAR)
+        values = None if seen else await recap(server, uid, row)
         details = await story_details(server, uid, row, values) if values is not None else None
-        return web.json_response({"available": values is not None, "year": YEAR, "stats": values, "details": details})
+        return web.json_response({"available": values is not None, "seen": seen, "year": YEAR, "stats": values, "details": details},
+                                 headers={"Cache-Control": "no-store"})
+
+    async def open_recap(request):
+        uid, _, row = await server._auth(request)
+        if not available() or not START <= int(row["created_at"] or 0) < END:
+            raise web.HTTPNotFound()
+        opened = await server.db.claim_wrapped(uid, YEAR)
+        if opened:
+            # Remove the currently tracked Telegram menu button as well.
+            try:
+                from .actions import hide_wrapped_menu
+                await hide_wrapped_menu(server.bot, server.db, uid)
+            except Exception:
+                pass
+        return web.json_response({"opened": opened}, headers={"Cache-Control": "no-store"})
 
     async def share(request):
         uid, _, row = await server._auth(request)
@@ -202,5 +218,6 @@ def install_wrapped_routes(app, server):
                             headers={"Content-Disposition": 'inline; filename="anon-mgn-2026.png"'})
 
     app.router.add_get("/api/miniapp/wrapped", get_recap)
+    app.router.add_post("/api/miniapp/wrapped/open", open_recap)
     app.router.add_post("/api/miniapp/wrapped/share", share)
     app.router.add_get("/api/miniapp/wrapped/story/{token}.png", media)

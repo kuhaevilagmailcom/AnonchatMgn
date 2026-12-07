@@ -268,6 +268,21 @@ async def _nft_is_active(db: Database | None) -> bool:
     return bool(giveaway and giveaway.close_at > time.time())
 
 
+async def hide_wrapped_menu(bot: Bot, db: Database, user_id: int) -> None:
+    item = _LIVE_MENUS.get(int(user_id))
+    if item is None:
+        return
+    chat_id, message_id, _, is_admin, size, _ = item
+    markup = menu_keyboard("free", size, admin=is_admin,
+                           poll_active=bool(await db.active_poll()),
+                           nft_active=await _nft_is_active(db), wrapped_seen=True)
+    try:
+        await bot.edit_message_reply_markup(chat_id=chat_id, message_id=message_id,
+                                            reply_markup=markup)
+    except TelegramAPIError:
+        pass
+
+
 async def refresh_live_menus(
     bot: Bot, mm: Matchmaker, pack: EmojiPack | None = None, db: Database | None = None
 ) -> None:
@@ -299,6 +314,7 @@ async def refresh_live_menus(
         markup = menu_keyboard(
             "free", size, admin=is_admin, poll_active=poll_active,
             nft_active=nft_active,
+            wrapped_seen=await db.wrapped_seen(user_id) if db is not None else True,
         )
         for attempt in range(2):
             wrapped = pack.wrap(body) if pack and attempt == 0 else (pack.strip(body) if pack else body)
@@ -544,6 +560,7 @@ async def show_menu(ctx: Ctx) -> None:
     kb = menu_keyboard(
         status, ctx.mm.queue_size(), admin=ctx.is_admin,
         poll_active=poll_active, nft_active=nft_active,
+        wrapped_seen=await ctx.db.wrapped_seen(ctx.user_id) if status == "free" else True,
     )
     image = {"paired": "03_found.png", "queued": "02_search.png"}.get(status, "01_main_menu.png")
     await ctx.render_screen(

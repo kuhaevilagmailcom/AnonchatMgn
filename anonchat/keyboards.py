@@ -86,7 +86,7 @@ CB_ADMIN_RAFFLE = "nft:admin"
 
 def menu_keyboard(
     status: str = "free", queue_size: int = 0, admin: bool = False,
-    poll_active: bool = False, nft_active: bool = False,
+    poll_active: bool = False, nft_active: bool = False, wrapped_seen: bool = True,
 ) -> InlineKeyboardMarkup:
     """Главное меню.
 
@@ -110,7 +110,7 @@ def menu_keyboard(
         return b.as_markup()
     else:
         _button(b, "Начать общение", callback_data=CB_CONNECT, icon="view", style="success")
-        show_wrapped = wrapped_available()
+        show_wrapped = not wrapped_seen and wrapped_available()
         if show_wrapped:
             _button(b, "Итоги года", url=WRAPPED_PUBLIC_URL, icon="gift", style="primary")
         if nft_active:

@@ -21,6 +21,7 @@ from . import dice_duels as DD, word_game as WG, keyboards as K
 from .music_requested import requested_keys, is_requested, requested_tracks
 from functools import lru_cache
 from .pack import ICONS
+from . import live_chat
 
 log = logging.getLogger(__name__)
 DURATIONS = (1, 3, 5, 10, 15, 30)
@@ -29,7 +30,7 @@ ROUNDS = 5
 MAX_WRONG = 5
 ANSWER_RULES = (
     "📝 <b>Как отвечать?</b>\n"
-    "Напиши исполнителя и название песни или просто название.\n\n"
+    "Пиши догадки прямо в обычный чат. Исполнитель и название песни или просто название.\n\n"
     "<b>Например:</b>\n"
     "макан - асфальт 8\n"
     "МАКАН ASPHALT 8\n"
@@ -37,7 +38,7 @@ ANSWER_RULES = (
     "асфальт 8\n\n"
     "Можно писать на русском или английском, регистр не важен. "
     "Одного имени исполнителя недостаточно.\n"
-    "5 раундов, по 5 попыток в каждом. Пропуск сразу открывает более длинный отрывок обоим игрокам."
+    "Кто первым угадает песню, выигрывает раунд. 5 раундов, по 5 попыток в каждом. Пропуск сразу открывает более длинный отрывок обоим игрокам."
 )
 _locks = weakref.WeakValueDictionary()
 _file_ids: dict[str, str] = {}
@@ -285,7 +286,7 @@ async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
                 if not current(ctx, row):
                     raise RuntimeError("Pair ended")
                 prefix = "Следующий отрывок готов!\n\n" if advanced else ""
-                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nОтвет можно написать в Mini App или здесь.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
+                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nПиши ответы прямо в чат.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
             return
         for uid in pair(row):
             if wrong_count(row, uid) >= MAX_WRONG:
@@ -396,6 +397,7 @@ async def resolve(ctx, row, winner: int | None):
         ending = ""
         if final:
             ending = "\n🏁 " + ("Ничья!" if own == other else "Ты победил!" if own > other else "Собеседник победил!")
+        live_chat.private(uid, f"{result}\n{track['artist']} — {track['title']}\nСчёт: {own}:{other}{ending}")
         try:
             await ctx.bot.send_message(
                 uid, f"{result}\n🎵 <b>{artist} — {title}</b>\nСчёт: {own}:{other}{ending}{credit}",
@@ -460,11 +462,14 @@ async def guess(ctx, partner: int, text: str, *, expected_game=None, expected_ro
             return True
         remaining = MAX_WRONG - wrong_count(fresh, uid)
         if remaining:
+            live_chat.private(uid, f"❌ Неверно: {text.strip()[:200]}. Осталось попыток: {remaining}/{MAX_WRONG}.")
             await ctx.bot.send_message(uid, f"❌ Неверно. Осталось попыток: {remaining}/{MAX_WRONG}.")
             return True
         if wrong_count(fresh, partner) >= MAX_WRONG:
             await resolve(ctx, fresh, None)
             return True
+        live_chat.private(uid, f"❌ Вы не угадали: {track['artist']} — {track['title']}. Собеседник ещё в игре.")
+        live_chat.private(partner, "Собеседник не угадал. Вы ещё в игре!")
         await ctx.bot.send_message(
             uid, "❌ Вы не угадали. Это был:\n"
                  f"<b>{html.escape(track['artist'])} — {html.escape(track['title'])}</b>\n\n"

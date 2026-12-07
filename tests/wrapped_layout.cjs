@@ -14,7 +14,7 @@ const {chromium}=require('playwright-core');
       await page.addScriptTag({path:path.resolve(__dirname,'../miniapp/web/wrapped.js')});
       await page.evaluate(async()=>{
         await window.initAnonWrapped({
-          request:async()=>({available:true,stats:{messages:59,dialogs:384,ratings:96,referrals:27,games:142,battle_games:85,number_games:57,achievements:14,best_streak:18,member_days:82,longest_minutes:342,total_minutes:1734},details:{average_per_day:155,max_dialog_messages:712,best_day_messages:965,crystal_balance:123456789012,rank:{emoji:'🏆',title:'Легенда'}}}),
+          request:async(path)=>path.endsWith('/open')?{opened:true}:({available:true,stats:{messages:59,dialogs:384,ratings:96,referrals:27,games:142,battle_games:85,number_games:57,achievements:14,best_streak:18,member_days:82,longest_minutes:342,total_minutes:1734},details:{average_per_day:155,max_dialog_messages:712,best_day_messages:965,crystal_balance:123456789012,rank:{emoji:'🏆',title:'Легенда'}}}),
           tg:{initData:'test'},apiBase:'',autoOpen:()=>true
         });
       });
@@ -43,8 +43,7 @@ const {chromium}=require('playwright-core');
       }
       assert.equal(await page.locator('.aw26-share').textContent(),'Поделиться в Stories');
       await tap(-1);assert.equal(await page.locator('.aw26').getAttribute('data-step'),'17');await tap(1);
-      await page.locator('.aw26-close').click();assert.equal(await page.locator('.aw26').isVisible(),false);
-      await page.locator('.aw26-entry').click();assert.equal(await page.locator('.aw26').isVisible(),true);
+      assert.equal(await page.locator('.aw26-entry').count(),0);
       if(width===390){
         await page.emulateMedia({reducedMotion:'no-preference'});
         await tap(1);
@@ -56,6 +55,8 @@ const {chromium}=require('playwright-core');
         await page.waitForTimeout(100);
         assert.ok(await page.locator('.aw26-value').evaluate(e=>e.offsetWidth<=e.parentElement.clientWidth-10));
       }
+      await page.locator('.aw26-close').click();assert.equal(await page.locator('.aw26').isVisible(),false);
+      assert.equal(await page.locator('.aw26-entry').count(),0);
       await page.close();
       console.log('Wrapped stories OK: '+width+'px');
     }

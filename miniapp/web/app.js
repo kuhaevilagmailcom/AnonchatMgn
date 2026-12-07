@@ -27,6 +27,12 @@ if (typeof window === 'undefined') {
 } else {
 (() => {
   'use strict';
+// Suppress page pinch/double-tap zoom where the Telegram WebView permits it.
+for (const name of ['gesturestart','gesturechange','gestureend']) {
+  document.addEventListener(name,e=>{if(e.cancelable)e.preventDefault();},{passive:false});
+}
+document.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault();},{passive:false});
+document.addEventListener('wheel',e=>{if(e.ctrlKey&&e.cancelable)e.preventDefault();},{passive:false});
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const tg = window.Telegram?.WebApp;

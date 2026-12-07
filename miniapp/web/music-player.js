@@ -1,3 +1,9 @@
+// Suppress page pinch/double-tap zoom where the Telegram WebView permits it.
+for (const name of ['gesturestart','gesturechange','gestureend']) {
+  document.addEventListener(name,e=>{if(e.cancelable)e.preventDefault();},{passive:false});
+}
+document.addEventListener('touchmove',e=>{if(e.touches.length>1&&e.cancelable)e.preventDefault();},{passive:false});
+document.addEventListener('wheel',e=>{if(e.ctrlKey&&e.cancelable)e.preventDefault();},{passive:false});
 const tg=window.Telegram?.WebApp;
 const qs=new URLSearchParams(location.search);
 const $=id=>document.getElementById(id);
@@ -43,33 +49,6 @@ audio.addEventListener('pause',()=>{cancelAnimationFrame(frame);setPlaying(false
 audio.addEventListener('ended',()=>{cancelAnimationFrame(frame);setPlaying(false);update();});
 audio.addEventListener('loadedmetadata',()=>{seek.disabled=false;update();});
 audio.addEventListener('error',()=>{if(audio.getAttribute('src')){status.textContent='Не удалось воспроизвести отрывок.';mediaKey='';}});
-const answerInput=$('answer'),suggestions=$('trackSuggestions');
-let suggestionTimer=null,suggestionRevision=0,suggestionItems=[],suggestionCursor=-1;
-function closeSuggestions(){clearTimeout(suggestionTimer);suggestionRevision++;suggestionItems=[];suggestionCursor=-1;suggestions.replaceChildren();suggestions.hidden=true;answerInput.setAttribute('aria-expanded','false');answerInput.removeAttribute('aria-activedescendant');}
-function chooseTrack(i){const item=suggestionItems[i];if(!item||!state?.can_guess||busy)return;answerInput.value=item.artist+' — '+item.title;closeSuggestions();syncAnswerButton();answerInput.focus({preventScroll:true});}
-function highlightTrack(i,scroll=true){suggestionCursor=i;Array.from(suggestions.children).forEach((el,j)=>el.setAttribute('aria-selected',String(j===i)));const el=suggestions.children[i];if(el){answerInput.setAttribute('aria-activedescendant',el.id);if(scroll){const top=el.offsetTop,bottom=top+el.offsetHeight;if(top<suggestions.scrollTop)suggestions.scrollTop=top;else if(bottom>suggestions.scrollTop+suggestions.clientHeight)suggestions.scrollTop=bottom-suggestions.clientHeight;}}else answerInput.removeAttribute('aria-activedescendant');}
-function syncAnswerButton(){
-  const hasText=!!answerInput.value.trim(),canAnswer=!!state?.can_guess&&hasText;
-  $('submitAnswer').hidden=!canAnswer;$('submitAnswer').disabled=busy||!canAnswer;
-  $('nextClip').hidden=!state?.can_advance||canAnswer;
-}
-function showSuggestions(items){
-  suggestionItems=items;suggestionCursor=-1;suggestions.replaceChildren();
-  items.forEach((item,i)=>{
-    const button=document.createElement('button');button.type='button';button.className='track-option';button.id='track-option-'+i;
-    button.setAttribute('role','option');button.setAttribute('aria-selected','false');
-    button.textContent=item.artist+' — '+item.title;button.title=button.textContent;
-    button.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse')e.preventDefault();});
-    button.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse')highlightTrack(i,false);});
-    button.addEventListener('click',()=>chooseTrack(i));suggestions.append(button);
-  });
-  suggestions.hidden=!items.length;answerInput.setAttribute('aria-expanded',String(!!items.length));
-  if(items.length){suggestions.scrollTop=0;highlightTrack(0,false);}
-}
-answerInput.addEventListener('input',()=>{closeSuggestions();syncAnswerButton();const q=answerInput.value.trim();if(q.length<2||!state?.can_guess||busy)return;const rev=suggestionRevision,round=state.round;suggestionTimer=setTimeout(async()=>{try{const d=await api('suggest?'+new URLSearchParams({g:String(g),q}));if(rev===suggestionRevision&&state?.can_guess&&state.round===round&&answerInput.value.trim()===q&&!busy&&!closed)showSuggestions(d.tracks||[]);}catch(_){}},180);});
-answerInput.addEventListener('keydown',e=>{if(suggestions.hidden)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const step=e.key==='ArrowDown'?1:-1;highlightTrack(suggestionCursor<0?(step>0?0:suggestionItems.length-1):(suggestionCursor+step+suggestionItems.length)%suggestionItems.length);}else if(e.key==='Enter'&&suggestionCursor>=0){e.preventDefault();chooseTrack(suggestionCursor);}else if(e.key==='Escape'){e.preventDefault();closeSuggestions();}});
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#answerPanel')&&!e.target.closest('#submitAnswer'))closeSuggestions();});
-$('answerHelp').addEventListener('click',()=>{const message='Напиши исполнителя и название песни или просто название. Например: макан — асфальт 8. Выбери песню в списке и нажми «Ответить».';try{if(tg?.showAlert){tg.showAlert(message);return;}}catch(_){}status.textContent=message;});
 function renderGuesses(s){
   $('guessArea').hidden=false;
   const wrong=Math.max(0,5-s.attempts),history=s.guesses||[],revealed=s.reveal,correct=s.outcome==='win';
@@ -85,19 +64,16 @@ function renderGuesses(s){
 }
 function notice(text){$('duelNotice').hidden=!text;$('duelNotice').textContent=text||'';}
 function render(s){
-  const changed=state&&state.round!==s.round;
-  if(changed){answerInput.value='';closeSuggestions();}
-  if(!s.can_guess)closeSuggestions();
   state=s;showRound(s.round,s.rounds);renderGuesses(s);
   $('scoreboard').hidden=false;$('myScore').textContent=s.score;$('peerScore').textContent=s.partner_score;
   $('myAttempts').textContent=s.attempts+' / 5 попыток';$('peerAttempts').textContent=s.partner_attempts+' / 5 попыток';
   const active=s.connected&&s.status==='active', ended=s.status==='round_done'||s.status==='finished';
   const finished=s.status==='finished';
-  $('answerPanel').hidden=!s.can_guess;$('controls').hidden=!(s.connected&&(active||s.can_next_round));
+  $('chatHint').hidden=!s.can_guess;$('controls').hidden=!(s.connected&&(active||s.can_next_round));
   $('nextClip').hidden=!s.can_advance;$('nextTrack').hidden=!s.can_next_round;
   $('nextClip').textContent=s.last_clip?'Пропустить трек':'Пропустить';
   $('nextClip').disabled=busy||!s.can_advance;
-  $('nextTrack').disabled=busy;$('answer').disabled=busy;syncAnswerButton();
+  $('nextTrack').disabled=busy;
   let n='';
   if(s.status==='cancelled')n='Игра завершена.';
   else if(!s.connected&&!finished)n='Собеседник вышел из диалога.';
@@ -113,11 +89,10 @@ function render(s){
   if(!$('musicCard').hidden){loadClip(s.round,s.reveal?s.reveal.stage:s.stage,!!s.reveal);}else if(mediaKey){clearMedia();}
 }
 async function refresh(){if(closed||busy||polling||replayOnly)return;polling=true;const rev=revision;try{const fresh=await api('state?g='+g);if(!closed&&!busy&&rev===revision)render(fresh);}catch(e){if(!closed&&!busy&&rev===revision){if(e.status===404&&state){render({...state,status:'cancelled',connected:false,can_guess:false,can_advance:false,can_next_round:false,reveal:null});notice('Игра завершена.');}else notice(e.message);}}finally{polling=false;}}
-async function action(kind,answer){if(!state||busy||closed)return;closeSuggestions();revision++;busy=true;haptic();render(state);try{const d=await api('action',{g,r:state.round,s:state.stage,action:kind,...(answer?{answer}:{})});render(d.state);if(d.message)status.textContent=d.message;if(kind==='guess')$('answer').value='';}catch(e){status.textContent=e.message;}finally{busy=false;if(state)render(state);}}
-$('answerForm').addEventListener('submit',e=>{e.preventDefault();if(!state?.can_guess||busy)return;const value=answerInput.value.trim();if(!value)return;const item=!suggestions.hidden?suggestionItems[suggestionCursor]:null;action('guess',item?item.artist+' — '+item.title:value);});
+async function action(kind){if(!state||busy||closed)return;revision++;busy=true;haptic();render(state);try{const d=await api('action',{g,r:state.round,s:state.stage,action:kind});render(d.state);if(d.message)status.textContent=d.message;}catch(e){status.textContent=e.message;}finally{busy=false;if(state)render(state);}}
 $('nextClip').addEventListener('click',()=>action('skip'));
 $('nextTrack').addEventListener('click',()=>action('next'));
-function shutdown(){closeSuggestions();closed=true;clearInterval(timer);cancelAnimationFrame(frame);clearMedia();}
+function shutdown(){closed=true;clearInterval(timer);cancelAnimationFrame(frame);clearMedia();}
 function close(){shutdown();haptic();tg?.close();}
 $('closeTop').addEventListener('click',close);
 window.addEventListener('pagehide',shutdown);
