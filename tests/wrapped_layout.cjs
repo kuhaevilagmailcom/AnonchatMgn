@@ -46,7 +46,7 @@ const {chromium}=require('playwright-core');
       assert.equal(await page.locator('.aw26-entry').count(),0);
       if(width===390){
         await page.emulateMedia({reducedMotion:'no-preference'});
-        await tap(1);
+        await tap(-1);await tap(-1);
         await page.waitForTimeout(1400);
         const animation=await page.locator('.aw26-value').evaluate(e=>getComputedStyle(e).animationName);
         assert.equal(animation,'aw26-reveal');

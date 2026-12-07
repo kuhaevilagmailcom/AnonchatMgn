@@ -438,6 +438,7 @@ async def guess(ctx, partner: int, text: str, *, expected_game=None, expected_ro
                 fresh["question_index"] != row["question_index"] or not current(ctx, fresh)):
             return True
         if wrong_count(fresh, uid) >= MAX_WRONG:
+            live_chat.private(uid, "Ты уже использовал все попытки. Дождись завершения раунда.")
             await ctx.bot.send_message(uid, "Ты уже использовал все попытки. Дождись завершения раунда.")
             return True
         track = track_for(fresh)

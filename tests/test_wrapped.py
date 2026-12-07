@@ -73,6 +73,7 @@ class WrappedTests(unittest.TestCase):
                 self.assertEqual([b.text for b in rows[1]], ["Итоги года"])
                 self.assertEqual(rows[1][0].url, K.WRAPPED_PUBLIC_URL)
                 self.assertEqual(rows[1][0].callback_data, None)
+                self.assertFalse(any(b.text == "Итоги года" for row in K.menu_keyboard("free", wrapped_seen=True).inline_keyboard for b in row))
                 self.assertEqual(rows[-1][0].text, "Панель модератора")
                 if nft_active:
                     self.assertEqual([b.text for b in rows[2]], ["Розыгрыш"])

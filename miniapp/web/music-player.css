@@ -33,4 +33,4 @@
 .track-option:hover,.track-option[aria-selected="true"]{background:var(--accent);color:var(--bg)}
 @media(max-width:350px){.music-bottom{gap:7px;grid-template-columns:minmax(0,1fr) 98px}.duel-input input{font-size:12px;padding-left:10px}.music-help{width:30px}.music-action{font-size:11px;padding:7px}}
 
-.music-body{touch-action:manipulation}.music-bottom{grid-template-columns:1fr;gap:8px}.music-chat-hint{margin:0;text-align:center;color:var(--muted);font-size:12px;line-height:1.4}.music-bottom .music-action{width:100%;max-width:none}
+.music-body{touch-action:pan-x pan-y}.music-bottom{grid-template-columns:1fr;gap:8px}.music-chat-hint{margin:0;text-align:center;color:var(--muted);font-size:12px;line-height:1.4}.music-bottom .music-action{width:100%;max-width:none}
