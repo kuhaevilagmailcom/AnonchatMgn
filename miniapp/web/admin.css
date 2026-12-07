@@ -26,6 +26,13 @@ body.admin-open{overflow:hidden}
 .admin-nav button{flex:none;padding:9px 13px;color:#adabb4;background:#1a181d;
  border:1px solid #29262d;border-radius:10px;font-weight:700}
 .admin-nav button.active{color:#0e0d0f;background:#f17cbf;border-color:#f17cbf}
+/* Desktop Telegram can use a narrow viewport without touch gestures. */
+.admin-center.admin-desktop .admin-nav{flex-wrap:wrap;overflow-x:visible;white-space:normal}
+@media (min-width:700px), (any-pointer:fine){
+ .admin-nav{flex-wrap:wrap;overflow-x:visible;white-space:normal}
+}
+.admin-nav button{max-width:100%;overflow-wrap:anywhere}
+.admin-nav button:focus-visible{outline:2px solid #f17cbf;outline-offset:2px}
 .admin-content{padding-bottom:35px}
 .admin-page-heading{display:flex;align-items:center;justify-content:space-between;margin:2px 0 17px}
 .admin-page-heading h2{font-size:23px;letter-spacing:-.65px;margin:4px 0 0;font-weight:850}

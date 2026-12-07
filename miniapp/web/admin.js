@@ -32,6 +32,7 @@
   const root=document.createElement('div');
   root.id='adminCenter';
   root.className='admin-center';
+  if(['tdesktop','macos','unigram'].includes(String(tg.platform||'').toLowerCase()))root.classList.add('admin-desktop');
   root.hidden=true;
   root.innerHTML='<div class="admin-shell"><header class="admin-header"><button class="admin-icon-button" data-action="back" aria-label="Назад">←</button><div><small>АНОН МГН / УПРАВЛЕНИЕ</small><h1 id="adminTitle">Панель</h1></div><button class="admin-icon-button" data-action="refresh" aria-label="Обновить">↻</button><button class="admin-icon-button" data-action="close" aria-label="Закрыть">×</button></header><nav id="adminNav" class="admin-nav" aria-label="Разделы админки"></nav><div class="admin-content" id="adminContent"></div><div class="admin-modal" id="adminModal" hidden></div></div>';
   document.body.append(root);
