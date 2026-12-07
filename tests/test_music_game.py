@@ -15,11 +15,19 @@ from anonchat.music_game import matches, normalize, transliterate
 class MusicAnswers(unittest.TestCase):
     def test_title_artist_alias(self):
         track = {"title": "Малиновая Лада", "artist": "GAYAZOV$ BROTHER$",
-                 "aliases": ["гаязовы", "гаязов бразерс"]}
+                 "artist_aliases": ["гаязовы", "гаязов бразерс"]}
         for value in ("МАЛИНОВАЯ ЛАДА", "malinovaya lada", "малиновая лда",
-                      "гаязовы", "Gayazov Brother", "гаязов бразерс"):
+                      "гаязовы - малиновая лада", "Gayazov Brothers Малиновая Лада",
+                      "гаязов бразерс малиновая лада"):
             self.assertTrue(matches(value, track), value)
-        for value in ("лада", "привет", "", "брат", "a" * 201):
+        for value in ("лада", "привет", "", "брат", "a" * 201, "гаязовы", "Gayazov Brother", "гаязов бразерс"):
+            self.assertFalse(matches(value, track), value)
+
+    def test_macan_examples(self):
+        track = {"title": "ASPHALT 8", "artist": "MACAN"}
+        for value in ("макан - асфальт 8", "МАКАН ASPHALT 8", "ASPHALT 8", "асфальт 8", "MACAN — ASPHALT 8"):
+            self.assertTrue(matches(value, track), value)
+        for value in ("макан", "MACAN", "макан асфальт 9", "ASPHALT 9", "MACAN кино", "Другой артист - ASPHALT 8"):
             self.assertFalse(matches(value, track), value)
 
     def test_normalization(self):

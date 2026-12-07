@@ -25,6 +25,18 @@ DURATIONS = (1, 3, 5, 10, 15, 30)
 REWARDS = (50, 40, 30, 20, 10, 5, 5)
 ROUNDS = 5
 MAX_WRONG = 5
+ANSWER_RULES = (
+    "📝 <b>Как отвечать?</b>\n"
+    "Напиши исполнителя и название песни или просто название.\n\n"
+    "<b>Например:</b>\n"
+    "макан - асфальт 8\n"
+    "МАКАН ASPHALT 8\n"
+    "ASPHALT 8\n"
+    "асфальт 8\n\n"
+    "Можно писать на русском или английском, регистр не важен. "
+    "Одного имени исполнителя недостаточно.\n"
+    "5 раундов, по 5 попыток в каждом."
+)
 _locks = weakref.WeakValueDictionary()
 _file_ids: dict[str, str] = {}
 
@@ -94,6 +106,8 @@ def load_catalog() -> list[dict]:
             aliases = []
         out.append({"title": title, "artist": artist, "clips": clips,
                     "aliases": [a for a in aliases if isinstance(a, str) and 0 < len(a) <= 200],
+                    "title_aliases": [a for a in (entry.get("title_aliases") or []) if isinstance(a, str) and 0 < len(a) <= 200] if isinstance(entry.get("title_aliases"), list) else [],
+                    "artist_aliases": [a for a in (entry.get("artist_aliases") or []) if isinstance(a, str) and 0 < len(a) <= 200] if isinstance(entry.get("artist_aliases"), list) else [],
                     "credit": str(entry.get("credit", ""))[:300],
                     "license": str(entry.get("license", ""))[:100],
                     "source_url": str(entry.get("source_url", ""))[:500],
@@ -113,21 +127,51 @@ def transliterate(value: str) -> str:
     return "".join(table.get(c, c) for c in normalize(value))
 
 
+def sound_key(value: str) -> str:
+    """Common Cyrillic/Latin spelling variants; not a translation engine."""
+    value = transliterate(value)
+    value = value.replace("ph", "f")
+    value = re.sub(r"c(?=[aou])", "k", value)
+    value = re.sub(r"c(?=[iey])", "s", value)
+    return value
+
+
+def same_answer(guess: str, target: str) -> bool:
+    guess, target = normalize(guess), normalize(target)
+    if not guess or not target:
+        return False
+    for a, b in ((guess, target), (transliterate(guess), transliterate(target)),
+                 (sound_key(guess), sound_key(target))):
+        if a and a == b:
+            return True
+        # A wrong number must never be treated as a spelling mistake.
+        if re.findall(r"\d+", a) != re.findall(r"\d+", b):
+            continue
+        if min(len(a), len(b)) >= 5 and abs(len(a)-len(b)) <= 2:
+            if SequenceMatcher(None, a, b).ratio() >= .86:
+                return True
+    return False
+
+
 def matches(text: str, track: dict) -> bool:
     guess = normalize(text)
     if not guess or len(guess) > 200:
         return False
-    options = [track["title"], track["artist"], *track.get("aliases", [])]
-    for option in options:
-        target = normalize(option)
-        if not target:
-            continue
-        for a, b in ((guess, target), (transliterate(guess), transliterate(target))):
-            if a and a == b:
-                return True
-            if min(len(a), len(b)) >= 5 and abs(len(a)-len(b)) <= 2:
-                if SequenceMatcher(None, a, b).ratio() >= .86:
-                    return True
+    titles = [track["title"], *track.get("title_aliases", [])]
+    artists = [track["artist"], *track.get("artist_aliases", [])]
+    if any(same_answer(guess, artist) for artist in artists) and not any(
+            normalize(guess) == normalize(title) for title in titles):
+        return False
+    if any(same_answer(guess, title) for title in titles):
+        return True
+    # Punctuation is normalized, so both "artist - title" and "artist title" work.
+    # Require both parts to match individually; a long artist name cannot mask a wrong title.
+    words = guess.split()
+    for cut in range(1, len(words)):
+        left, right = " ".join(words[:cut]), " ".join(words[cut:])
+        if (any(same_answer(left, artist) for artist in artists)
+                and any(same_answer(right, title) for title in titles)):
+            return True
     return False
 
 
@@ -194,7 +238,7 @@ async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
                 if not current(ctx, row):
                     raise RuntimeError("Pair ended")
                 prefix = "Следующий отрывок готов!\n\n" if advanced else ""
-                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nНапиши название песни или исполнителя в диалоге.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
+                await ctx.bot.send_message(uid, f"{prefix}🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\nНапиши исполнителя и название песни или просто название.\nПопыток осталось: {MAX_WRONG - wrong_count(row, uid)}/{MAX_WRONG}.", reply_markup=keyboard)
             return
         for uid in pair(row):
             if wrong_count(row, uid) >= MAX_WRONG:
@@ -211,7 +255,7 @@ async def send_clip(ctx, row, *, advanced=False, exclude_uid=None):
             sent = await ctx.bot.send_voice(
                 uid, media,
                 caption=f"🎵 Раунд {rnd+1}/{ROUNDS} · {seconds}\n"
-                        "Напиши название песни или исполнителя.\n"
+                        "Напиши исполнителя и название песни или просто название.\n"
                         "Источник и лицензия записи раскрываются после раунда.",
                 reply_markup=buttons,
             )
@@ -462,11 +506,11 @@ async def callback(event, ctx):
                         [("Завершить", f"game:music:stop:{gid}")],
                     ))
                 elif uid != existing["inviter_id"]:
-                    await ctx.reply("🎵 Собеседник приглашает сыграть.", markup(
+                    await ctx.reply("🎵 Собеседник приглашает сыграть.\n\n" + ANSWER_RULES, markup(
                         [("Играть", f"game:music:yes:{gid}"), ("Не сейчас", f"game:music:no:{gid}")],
                     ))
                 else:
-                    await ctx.reply("🎵 Ожидаем согласия собеседника.", markup(
+                    await ctx.reply("🎵 Ожидаем согласия собеседника.\n\n" + ANSWER_RULES, markup(
                         [("Отменить", f"game:music:stop:{gid}")],
                     ))
                 return
@@ -500,8 +544,8 @@ async def callback(event, ctx):
             await ctx.ack()
             try:
                 await ctx.bot.send_message(
-                    partner, "🎵 Собеседник предлагает сыграть в «Угадай песню»!\n"
-                             "5 песен, по 5 попыток в каждом раунде. Кто первым напишет название или исполнителя — получает кристаллы.",
+                    partner, "🎵 Собеседник предлагает сыграть в «Угадай песню»!\n\n" + ANSWER_RULES,
+                    parse_mode="HTML",
                     reply_markup=markup(
                         [("Играть", f"game:music:yes:{gid}"), ("Не сейчас", f"game:music:no:{gid}")],
                     ),
@@ -510,7 +554,7 @@ async def callback(event, ctx):
                 await db.cancel_battle(gid)
                 await ctx.reply("Не удалось отправить приглашение.")
                 return
-            await ctx.reply("🎵 Приглашение отправлено.", markup(
+            await ctx.reply("🎵 Приглашение отправлено.\n\n" + ANSWER_RULES, markup(
                 [("Отменить", f"game:music:stop:{gid}")],
             ))
             return
