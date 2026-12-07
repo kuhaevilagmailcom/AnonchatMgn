@@ -14,7 +14,7 @@ import weakref
 from difflib import SequenceMatcher
 from pathlib import Path
 
-from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo, LinkPreviewOptions
 from urllib.parse import urlsplit
 
 from . import dice_duels as DD, word_game as WG, keyboards as K
@@ -29,16 +29,11 @@ REWARDS = (50, 40, 30, 20, 10, 5, 5)
 ROUNDS = 5
 MAX_WRONG = 5
 ANSWER_RULES = (
-    "📝 <b>Как отвечать?</b>\n"
-    "Угадывай песню только в Mini App. В обычном чате можно свободно общаться с собеседником — сообщения не расходуют попытки.\n\nВведи исполнителя и название песни или просто название.\n\n"
-    "<b>Например:</b>\n"
-    "макан - асфальт 8\n"
-    "МАКАН ASPHALT 8\n"
-    "ASPHALT 8\n"
-    "асфальт 8\n\n"
-    "Можно писать на русском или английском, регистр не важен. "
-    "Одного имени исполнителя недостаточно.\n"
-    "Кто первым угадает песню, выигрывает раунд. 5 раундов, по 5 попыток в каждом. Пропуск сразу открывает более длинный отрывок обоим игрокам."
+    "🎧 <b>Угадай песню</b>\n\n"
+    "Слушай и отвечай в Mini App. В чате — просто общайся.\n\n"
+    "🎮 5 раундов · 5 попыток на раунд\n"
+    "⚡ Кто первым угадает — победил!\n\n"
+    "<i>Например: MACAN — ASPHALT 8 или просто Асфальт 8.</i>"
 )
 _locks = weakref.WeakValueDictionary()
 _file_ids: dict[str, str] = {}
@@ -338,6 +333,46 @@ def result_buttons(ctx, row, *, waiting=False):
     return InlineKeyboardMarkup(inline_keyboard=buttons) if buttons else K.chat_keyboard()
 
 
+def track_credit(track):
+    """Keep attribution, but do not expose internal catalog notes as result text."""
+    url = str(track.get("source_url") or "")
+    try:
+        valid_url = urlsplit(url).scheme == "https" and bool(urlsplit(url).hostname)
+    except ValueError:
+        valid_url = False
+    label = "Яндекс Музыка" if track.get("provider") == "yandex_preview" or (
+        valid_url and urlsplit(url).hostname in ("music.yandex.ru", "music.yandex.com")
+    ) else "Источник записи"
+    source = f'<a href="{html.escape(url, quote=True)}">{label}</a>' if valid_url else ""
+    if label == "Яндекс Музыка":
+        return "\n\n" + (f"<i>Источник: {source or label} · превью</i>")
+    credit = str(track.get("credit") or "")
+    license_name = str(track.get("license") or "")
+    if re.fullmatch(r"CC BY (?:2\.0|2\.5|3\.0|4\.0)", license_name):
+        license_name = f'<a href="https://creativecommons.org/licenses/by/{license_name[-3:]}/">{license_name}</a>'
+    else:
+        license_name = html.escape(license_name)
+    parts = [part for part in (html.escape(credit), license_name, source) if part]
+    return "\n\n<i>" + " · ".join(parts) + " · нарезка/перекодирование</i>" if parts else ""
+
+
+def result_text(track, outcome, own, other, rnd, *, reward=0, final=False):
+    heading = {
+        "win": "🎉 Ты угадал первым!",
+        "loss": "🎵 Собеседник угадал первым!",
+        "none": "❌ Никто не угадал",
+    }[outcome]
+    body = (f"<b>{heading}</b>\n\n"
+            f"🎧 <b>{html.escape(track['artist'])} — {html.escape(track['title'])}</b>\n\n"
+            f"Раунд: <b>{rnd + 1}/{ROUNDS}</b>\n"
+            f"Счёт: <b>{own}:{other}</b>")
+    if outcome == "win":
+        body += f"\nНаграда: <b>+{reward} 💎</b>"
+    if final:
+        body += "\n\n🏁 <b>" + ("Ничья!" if own == other else "Ты победил!" if own > other else "Собеседник победил!") + "</b>"
+    return body + track_credit(track)
+
+
 async def resolve(ctx, row, winner: int | None):
     """Call under pair lock. DB lock is also used by stop/next and cleanup."""
     db = ctx.db
@@ -376,17 +411,6 @@ async def resolve(ctx, row, winner: int | None):
         return
     sa, sb = int(new["reward_total_a"]), int(new["reward_total_b"])
     buttons = result_buttons(ctx, new)
-    title = html.escape(track["title"])
-    artist = html.escape(track["artist"])
-    credit = ""
-    if track.get("credit"):
-        credit = "\nЗапись: " + html.escape(track["credit"])
-        credit += " · " + html.escape(track.get("license", "")) + " · нарезка/перекодирование"
-        license_name = track.get("license", "")
-        if re.fullmatch(r"CC BY (?:2\.0|2\.5|3\.0|4\.0)", license_name):
-            credit += "\nhttps://creativecommons.org/licenses/by/" + license_name[-3:] + "/"
-        if track.get("source_url"):
-            credit += "\n" + html.escape(track["source_url"])
     for uid in (a, b):
         if not current(ctx, row):
             break
@@ -400,8 +424,10 @@ async def resolve(ctx, row, winner: int | None):
         live_chat.private(uid, f"{result}\n{track['artist']} — {track['title']}\nСчёт: {own}:{other}{ending}")
         try:
             await ctx.bot.send_message(
-                uid, f"{result}\n🎵 <b>{artist} — {title}</b>\nСчёт: {own}:{other}{ending}{credit}",
+                uid, result_text(track, "none" if winner is None else "win" if uid == winner else "loss",
+                                 own, other, rnd, reward=reward, final=final),
                 parse_mode="HTML", reply_markup=buttons,
+                link_preview_options=LinkPreviewOptions(is_disabled=True),
             )
         except Exception:
             log.warning("Music result delivery failed", exc_info=True)
@@ -472,15 +498,17 @@ async def guess(ctx, partner: int, text: str, *, expected_game=None, expected_ro
         live_chat.private(uid, f"❌ Вы не угадали: {track['artist']} — {track['title']}. Собеседник ещё в игре.")
         live_chat.private(partner, "Собеседник не угадал. Вы ещё в игре!")
         await ctx.bot.send_message(
-            uid, "❌ Вы не угадали. Это был:\n"
-                 f"<b>{html.escape(track['artist'])} — {html.escape(track['title'])}</b>\n\n"
-                 "Собеседник ещё угадывает. Дождись окончания раунда.",
+            uid, "<b>❌ Попытки закончились</b>\n\n"
+                 f"🎧 <b>{html.escape(track['artist'])} — {html.escape(track['title'])}</b>\n\n"
+                 "<i>Собеседник ещё в игре.</i>" + track_credit(track),
             parse_mode="HTML", reply_markup=result_buttons(ctx, fresh, waiting=True),
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
         )
         if current(ctx, fresh):
             await ctx.bot.send_message(
-                partner, "🎵 Собеседник не угадал. Вы ещё в игре!\n"
-                         f"Осталось попыток: {MAX_WRONG - wrong_count(fresh, partner)}/{MAX_WRONG}.",
+                partner, "<b>🎵 Собеседник не угадал. Вы ещё в игре!</b>\n\n"
+                         f"Попыток: <b>{MAX_WRONG - wrong_count(fresh, partner)}/{MAX_WRONG}</b>",
+                parse_mode="HTML",
             )
     return True
 

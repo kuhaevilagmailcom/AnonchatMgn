@@ -7,13 +7,25 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from anonchat.db import Database
-from anonchat.music_game import guess, vote_next, lock, public_state
+from anonchat.music_game import guess, vote_next, lock, public_state, result_text, ANSWER_RULES
 
 from anonchat.music_game import matches, normalize, transliterate, suggest_tracks, _suggestion_index
 from unittest.mock import patch
 
 
 class MusicAnswers(unittest.TestCase):
+    def test_compact_result_and_rules(self):
+        track = {"artist": "Voskresenskii", "title": "Франсе",
+                 "source_url": "https://music.yandex.ru/album/43499765/track/154687835",
+                 "credit": "Voskresenskii", "license": "internal operator note"}
+        text = result_text(track, "loss", 0, 1, 0)
+        self.assertIn("<b>Voskresenskii — Франсе</b>", text)
+        self.assertIn("Счёт: <b>0:1</b>", text)
+        self.assertIn(">Яндекс Музыка</a>", text)
+        self.assertNotIn("internal operator note", text)
+        self.assertIn("Mini App", ANSWER_RULES)
+        self.assertLess(len(ANSWER_RULES), 350)
+
     def test_title_artist_alias(self):
         track = {"title": "Малиновая Лада", "artist": "GAYAZOV$ BROTHER$",
                  "artist_aliases": ["гаязовы", "гаязов бразерс"]}
