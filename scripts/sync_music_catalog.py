@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 
 from scripts.build_music_catalog import build
 from anonchat.music_requested import requested_tracks, track_key, key, discovery_path
-from anonchat.music_categories import catalog_metadata, enrich_track, priority_order, category_matches
+from anonchat.music_categories import catalog_metadata, enrich_track, priority_order
 from anonchat.yandex_catalog import find as find_yandex, download_public_preview, release_year_for_id, chart_tracks
 
 log = logging.getLogger("music-sync")
@@ -143,7 +143,9 @@ def discover_chart(index):
         return
     if not fresh:
         return
-    rows = {track_key(t): t for t in previous if isinstance(t, dict) and "artist" in t and "title" in t}
+    if not isinstance(previous, list):
+        previous = []
+    rows = {track_key(t): t for t in previous if isinstance(t, dict) and all(isinstance(t.get(k), str) for k in ('artist', 'title'))}
     for track in fresh:
         ident = json.dumps(track_key(track), ensure_ascii=False)
         old = index.get(ident, {})
@@ -155,7 +157,7 @@ def discover_chart(index):
     log.info("Chart discovery: %d current tracks, %d collected", len(fresh), len(rows))
 
 
-def prioritized_targets(targets, index):
+def prioritized_targets(targets):
     tags, years = catalog_metadata(DEST)
     ready = [enrich_track(r, tags, years) for r in existing()
              if isinstance(r, dict) and isinstance(r.get("artist"), str) and isinstance(r.get("title"), str)
@@ -186,9 +188,16 @@ def index_yandex(query="", limit=25):
         index = {}
     if not query:
         discover_chart(index)
-    targets = prioritized_targets(requested_tracks(), index)
+    def needs_index(target):
+        entry = index.get(json.dumps(track_key(target), ensure_ascii=False), {})
+        match = entry.get("match")
+        if match:
+            return "release_year" not in match
+        return time.time() - entry.get("checked_at", 0) >= 86400
+    targets = [t for t in requested_tracks() if needs_index(t)]
     if query:
         targets = [t for t in targets if key(query) in key(t["artist"] + " " + t["title"])]
+    targets = prioritized_targets(targets)
     scanned = 0
     for target in targets:
         ident = json.dumps(track_key(target), ensure_ascii=False)
@@ -242,7 +251,11 @@ def sync_yandex_previews(query="", limit=25):
         indexed = {track_key(entry["match"]): (ident, entry) for ident, entry in index.items()
                    if isinstance(entry, dict) and isinstance(entry.get("match"), dict)
                    and isinstance(entry["match"].get("artist"), str) and isinstance(entry["match"].get("title"), str)}
-        ordered = prioritized_targets([entry["match"] for _, entry in indexed.values()], index)
+        eligible = [entry["match"] for _, entry in indexed.values()
+                    if track_key(entry["match"]) not in ready
+                    and time.time() - entry.get("preview_failed_at", 0) >= 86400
+                    and (not query or key(query) in key(entry["match"]["artist"] + " " + entry["match"]["title"]))]
+        ordered = prioritized_targets(eligible)
         for target in ordered:
             ident, entry = indexed[track_key(target)]
             track = entry.get("match")
