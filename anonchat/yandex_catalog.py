@@ -29,6 +29,27 @@ def release_year_for_id(track_id):
     return release_year(tracks[0]) if tracks else None
 
 
+def chart_tracks():
+    """Read the Russian chart via the library's documented chart endpoint."""
+    info = client().chart("russia", timeout=20)
+    chart = getattr(info, "chart", None)
+    for short in getattr(chart, "tracks", None) or []:
+        track = getattr(short, "track", None)
+        if track is None or getattr(track, "available", None) is False:
+            continue
+        names = [a.name for a in getattr(track, "artists", []) or [] if a.name]
+        if not names or not track.title:
+            continue
+        album = next(iter(getattr(track, "albums", None) or []), None)
+        album_id = getattr(album, "id", None)
+        url = (f"https://music.yandex.ru/album/{album_id}/track/{track.id}"
+               if album_id else f"https://music.yandex.ru/track/{track.id}")
+        yield {"artist": ", ".join(names), "title": track.title, "yandex_id": str(track.id),
+               "source_url": url, "duration_ms": getattr(track, "duration_ms", None),
+               "preview_duration_ms": getattr(track, "preview_duration_ms", None),
+               "release_year": release_year(track), "categories": ["live_chart"]}
+
+
 def find(artist, title):
     result = client().search(artist + " " + title, type_="track", timeout=15)
     tracks = getattr(getattr(result, "tracks", None), "results", None) or []

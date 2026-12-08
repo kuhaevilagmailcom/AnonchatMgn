@@ -16,7 +16,7 @@ CATEGORIES = {
     "2025_2026": "Хиты 2025–2026",
     "retro": "Старые песни (до 2013)",
 }
-HIT_TAGS = {"tiktok_1", "tiktok_2", "radio_2013_2018", "charts_2023_2024"}
+HIT_TAGS = {"tiktok_1", "tiktok_2", "radio_2013_2018", "charts_2023_2024", "tiktok", "curated_hits", "live_chart"}
 
 
 def valid_year(value):
@@ -32,12 +32,13 @@ def valid_year(value):
 
 
 def catalog_metadata(root: Path):
-    tags = {track_key(t): set(t.get("categories", [])) for t in requested_tracks()}
+    targets = requested_tracks()
+    tags = {track_key(t): set(t.get("categories", [])) for t in targets}
     try:
         index = json.loads((root / "yandex_index.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         index = {}
-    years = {}
+    years = {track_key(t): year for t in targets if (year := valid_year(t.get("release_year"))) is not None}
     if isinstance(index, dict):
         for entry in index.values():
             match = entry.get("match") if isinstance(entry, dict) else None
@@ -61,7 +62,7 @@ def category_matches(track, category):
     if category == "all":
         return True
     if category == "tiktok":
-        return bool(tags & {"tiktok_1", "tiktok_2"})
+        return bool(tags & {"tiktok_1", "tiktok_2", "tiktok"})
     if category == "hits":
         return bool(tags & HIT_TAGS)
     if category == "rap":
@@ -81,6 +82,26 @@ def category_matches(track, category):
 
 def category_pool(tracks, category):
     return [t for t in tracks if category_matches(t, category)]
+
+
+def priority_order(tracks, ready):
+    """Round-robin scarce pools first, retaining the rest of the queue."""
+    remaining = list(tracks)
+    groups = sorted((c for c in CATEGORIES if c != "all"),
+                    key=lambda c: len(category_pool(ready, c)))
+    queues = {c: iter(category_pool(remaining, c)) for c in groups}
+    seen = set()
+    ordered = []
+    # Spread the first few dozen searches across underfilled categories.
+    for _ in range(12):
+        for c in groups:
+            for track in queues[c]:
+                ident = track_key(track)
+                if ident not in seen:
+                    seen.add(ident)
+                    ordered.append(track)
+                    break
+    return ordered + [t for t in remaining if track_key(t) not in seen]
 
 
 def category_title(track):

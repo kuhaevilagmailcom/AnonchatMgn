@@ -15,8 +15,9 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from scripts.build_music_catalog import build
-from anonchat.music_requested import requested_tracks, track_key, key
-from anonchat.yandex_catalog import find as find_yandex, download_public_preview, release_year_for_id
+from anonchat.music_requested import requested_tracks, track_key, key, discovery_path
+from anonchat.music_categories import catalog_metadata, enrich_track, priority_order, category_matches
+from anonchat.yandex_catalog import find as find_yandex, download_public_preview, release_year_for_id, chart_tracks
 
 log = logging.getLogger("music-sync")
 DEST = Path("data/music").resolve()
@@ -117,6 +118,63 @@ def save(entries):
         pending.unlink(missing_ok=True)
 
 
+def atomic_json(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as out:
+        json.dump(value, out, ensure_ascii=False)
+        pending = Path(out.name)
+    try:
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def discover_chart(index):
+    path = discovery_path()
+    try:
+        if time.time() - path.stat().st_mtime < 6 * 3600:
+            return
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = []
+    try:
+        fresh = list(chart_tracks())[:100]
+    except Exception:
+        log.warning("Chart unavailable; keeping existing playlists", exc_info=True)
+        return
+    if not fresh:
+        return
+    rows = {track_key(t): t for t in previous if isinstance(t, dict) and "artist" in t and "title" in t}
+    for track in fresh:
+        ident = json.dumps(track_key(track), ensure_ascii=False)
+        old = index.get(ident, {})
+        index[ident] = {**old, "match": track, "checked_at": time.time()}
+        rows[track_key(track)] = {k: track[k] for k in ("artist", "title", "categories", "release_year")}
+    # Preserve previously discovered songs so existing playable recordings remain eligible.
+    atomic_json(path, list(rows.values()))
+    atomic_json(DEST / "yandex_index.json", index)
+    log.info("Chart discovery: %d current tracks, %d collected", len(fresh), len(rows))
+
+
+def prioritized_targets(targets, index):
+    tags, years = catalog_metadata(DEST)
+    ready = [enrich_track(r, tags, years) for r in existing()
+             if isinstance(r, dict) and isinstance(r.get("artist"), str) and isinstance(r.get("title"), str)
+             and r.get("permission_confirmed") is True
+             and isinstance(r.get("clips"), list) and len(r["clips"]) in (6, 7)
+             and all(isinstance(c, str) and (c.startswith("file_id:") or (DEST / c).is_file()) for c in r["clips"])]
+    # For unindexed curated candidates only, use the proposed era to prioritize searches,
+    # never as a verified release year or to enable a playable category.
+    def candidate(t):
+        result = enrich_track(t, tags, years)
+        if result.get("release_year") is None:
+            hints = {"retro": 2010, "2013_2018": 2015, "2019_2022": 2020,
+                     "2023_2024": 2023, "2025_2026": 2025}
+            result["release_year"] = next((hints[c] for c in result["categories"] if c in hints), None)
+        return result
+    targets = sorted(targets, key=lambda t: 0 if set(t.get("categories", [])) & {"curated_hits", "live_chart"} else 1)
+    return priority_order([candidate(t) for t in targets], ready)
+
+
 def index_yandex(query="", limit=25):
     DEST.mkdir(parents=True, exist_ok=True)
     index_path = DEST / "yandex_index.json"
@@ -126,9 +184,9 @@ def index_yandex(query="", limit=25):
             index = {}
     except (OSError, ValueError):
         index = {}
-    targets = requested_tracks()
-    # Start with widely known TikTok and chart tracks, then the remaining lists.
-    targets.sort(key=lambda t: 0 if 'tiktok_2' in t['categories'] else 1 if 'tiktok_1' in t['categories'] else 2 if 'charts_2023_2024' in t['categories'] else 3)
+    if not query:
+        discover_chart(index)
+    targets = prioritized_targets(requested_tracks(), index)
     if query:
         targets = [t for t in targets if key(query) in key(t["artist"] + " " + t["title"])]
     scanned = 0
@@ -181,7 +239,12 @@ def sync_yandex_previews(query="", limit=25):
     count = attempted = 0
     with tempfile.TemporaryDirectory(prefix="yandex-previews-") as tmp:
         work = Path(tmp)
-        for ident, entry in index.items():
+        indexed = {track_key(entry["match"]): (ident, entry) for ident, entry in index.items()
+                   if isinstance(entry, dict) and isinstance(entry.get("match"), dict)
+                   and isinstance(entry["match"].get("artist"), str) and isinstance(entry["match"].get("title"), str)}
+        ordered = prioritized_targets([entry["match"] for _, entry in indexed.values()], index)
+        for target in ordered:
+            ident, entry = indexed[track_key(target)]
             track = entry.get("match")
             if not track or track_key(track) in ready:
                 continue

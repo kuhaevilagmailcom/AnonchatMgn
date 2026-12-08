@@ -11,7 +11,7 @@ from anonchat.music_game import guess, vote_next, lock, public_state, result_tex
 
 from anonchat.music_game import matches, normalize, transliterate, suggest_tracks, _suggestion_index
 from unittest.mock import patch
-from anonchat.music_categories import category_pool, enrich_track, category_title, valid_year
+from anonchat.music_categories import category_pool, enrich_track, category_title, valid_year, priority_order
 from anonchat.yandex_catalog import release_year
 
 
@@ -51,6 +51,18 @@ class MusicAnswers(unittest.TestCase):
         self.assertEqual(release_year(SimpleNamespace(albums=[
             SimpleNamespace(year=2025), SimpleNamespace(year=None, release_date="2017-01-02")
         ])), 2017)
+
+    def test_sparse_category_priority(self):
+        tracks = [{"artist": "X", "title": str(i), "categories": ["rap"]} for i in range(20)]
+        rare = {"artist": "Y", "title": "New", "categories": ["live_chart"], "release_year": 2026}
+        ordered = priority_order(tracks + [rare], tracks[:10])
+        self.assertIn(rare, ordered[:3])
+        self.assertEqual(len(ordered), 21)
+        self.assertEqual(len({t["title"] for t in ordered}), 21)
+        from anonchat.music_game import category_keyboard
+        keyboard = category_keyboard(tracks)
+        self.assertFalse(any("скоро" in b.text.lower() for row in keyboard.inline_keyboard for b in row))
+        self.assertFalse(any("2025" in b.text for row in keyboard.inline_keyboard for b in row))
 
     def test_title_artist_alias(self):
         track = {"title": "Малиновая Лада", "artist": "GAYAZOV$ BROTHER$",

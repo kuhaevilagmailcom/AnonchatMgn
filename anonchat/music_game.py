@@ -18,7 +18,7 @@ from aiogram.types import FSInputFile, InlineKeyboardButton, InlineKeyboardMarku
 from urllib.parse import urlsplit
 
 from . import dice_duels as DD, word_game as WG, keyboards as K
-from .music_requested import requested_keys, is_requested, requested_tracks
+from .music_requested import requested_keys, is_requested, requested_tracks, discovery_revision
 from .music_categories import CATEGORIES, catalog_metadata, enrich_track, category_pool, category_title
 from functools import lru_cache
 from .pack import ICONS
@@ -177,7 +177,7 @@ def matches(text: str, track: dict) -> bool:
 
 
 @lru_cache(maxsize=1)
-def _suggestion_index():
+def _suggestion_index(revision=0):
     """Index the whole requested playlist, independent of the current answer."""
     rows = []
     for track in requested_tracks():
@@ -194,7 +194,7 @@ def suggest_tracks(query: str, limit: int = 8):
         return []
     phonetic = sound_key(q)
     found = []
-    for artist, title, forms in _suggestion_index():
+    for artist, title, forms in _suggestion_index(discovery_revision()):
         ranks = []
         for i, (plain, sound) in enumerate(forms):
             for needle, haystack in ((q, plain), (phonetic, sound)):
@@ -231,8 +231,8 @@ def category_keyboard(catalog):
     rows = []
     for key, title in CATEGORIES.items():
         count = len(category_pool(catalog, key))
-        rows.append([(f"{title} · {count}" if count >= ROUNDS else f"{title} · скоро",
-                      f"game:music:category:{key}")])
+        if count >= ROUNDS:
+            rows.append([(f"{title} · {count}", f"game:music:category:{key}")])
     rows.append([("Назад", K.CB_GAMES)])
     return markup(*rows)
 
@@ -682,8 +682,9 @@ async def callback(event, ctx):
             if action == "menu":
                 await ctx.ack()
                 await ctx.reply(
-                    "🎧 <b>Угадай песню</b>\n\nВыбери категорию. В матче будет 5 случайных песен.\n"
-                    "<i>Категории «скоро» откроются, когда будет готово 5 треков.</i>",
+                    "🎧 <b>Угадай песню</b>\n\nВыбери категорию. В матче будет 5 случайных песен."
+                    if len(catalog) >= ROUNDS else
+                    "🎧 <b>Угадай песню</b>\n\nМузыкальная база загружается. Попробуй позже.",
                     category_keyboard(catalog),
                 )
                 return
